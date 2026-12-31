@@ -121,3 +121,26 @@ dialog h2 { margin: 0 0 14px; font-size: 16px; } dialog form { display: grid; ga
 .toast { position: fixed; z-index: 40; bottom: 44px; left: 50%; transform: translateX(-50%); background: light-dark(#2b2a28, #e9e7e2); color: light-dark(#fff, #1d1c1a); padding: 9px 16px; border-radius: 8px; max-width: 80vw; } .toast.bad { background: light-dark(#8c1d18, #ffb4ab); }
 @media (max-width: 1000px) { .side { width: 180px; } .title { width: 160px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* writing together */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: var(--ghost); flex: none; }
+.dot-connected { background: light-dark(#1a8a4a, #4cc583); } .dot-waiting, .dot-connecting, .dot-syncing { background: light-dark(#d08a00, #f0b84a); } .dot-offline { background: var(--bad); }
+.share-button { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.share { display: grid; gap: 12px; width: 440px; } .share p { max-width: none; } .share form { gap: 12px; } .share-state { font-weight: 600; }
+.code { flex: 1; font: 15px 'Courier Prime', monospace; background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; user-select: all; white-space: nowrap; } .code-in { font-family: 'Courier Prime', monospace; min-width: 340px; }
+.field { display: grid; gap: 5px; } .share-file { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; justify-items: start; }
+.waiting { display: grid; gap: 14px; justify-items: start; } .waiting p { margin: 0; color: var(--soft); } .joining { margin-bottom: 8px; border-style: dashed; }
+.layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; } .layer > * { position: absolute; pointer-events: auto; }
+.pin { right: 40px; width: 22px; height: 22px; padding: 0; border-radius: 11px 11px 11px 3px; border: 0; background: var(--who) !important; color: #fff; font-size: 11px; font-weight: 700; }
+.removed { width: 0; height: 16px; border-left: 2px dashed var(--who); } .removed::before { content: ''; position: absolute; left: -6px; top: -5px; border: 5px solid transparent; border-top-color: var(--who); }
+.changed { background: color-mix(in srgb, var(--who) 18%, transparent); box-shadow: 0 1.5px 0 var(--who); }
+.changes { display: flex; align-items: center; gap: 6px; padding: 6px 16px; background: var(--accent-bg); border-bottom: 1px solid var(--line); } .changes > span { flex: 1; }
+.cursor { position: relative; border-left: 2px solid var(--who); margin: 0 -1px; pointer-events: none; user-select: none; } .cursor > span { position: absolute; left: -2px; top: -15px; background: var(--who); color: #fff; font: 600 10px/14px -apple-system, 'Segoe UI', system-ui, sans-serif; text-transform: none; padding: 0 5px; border-radius: 3px 3px 3px 0; white-space: nowrap; }
+.notes { width: 270px; flex: none; background: var(--chrome); border-left: 1px solid var(--line); overflow: auto; padding: 14px; } .notes h2 { font-size: 12px; font-weight: 600; color: var(--soft); margin: 0 0 8px; }
+.compose { display: grid; gap: 8px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); } .compose textarea { resize: vertical; width: 100%; } .compose .primary { flex: none; }
+.compose .quote { min-height: 16px; }
+.quote { min-width: 0; font: 12px/1.3 'Courier Prime', monospace; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; } button.quote { border: 0; background: none; padding: 0; text-align: left; display: block; }
+.note-card { background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 10px 10px 6px; margin-bottom: 8px; } .note-card p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; } .note-card.done { opacity: .65; } .note-foot { display: flex; align-items: center; color: var(--soft); font-size: 12px; } .note-foot button { padding: 3px 7px; } .soft { color: var(--soft); }
+@media (max-width: 1390px) { .body:has(.notes:not([hidden])) .side { display: none; } }
+@media (max-width: 1100px) { .share-button { max-width: 130px; } }
+@media (max-width: 860px) { .switch { font-size: 0; gap: 0; } .title { width: 90px; } }

@@ -26,6 +26,7 @@ export function newDoc(s: Script): Y.Doc {
   const doc = new Y.Doc();
   doc.transact(() => {
     writeTitlePage(doc, s.titlePage);
+    docId(doc);
     doc.getXmlFragment(FRAGMENT).insert(0, (s.blocks.length ? s.blocks : [{ el: 'scene' as El, runs: [] }]).map(toElement));
   });
   return doc;
@@ -47,6 +48,13 @@ export function writeTitlePage(doc: Y.Doc, t: Partial<TitlePage>) {
   const m = doc.getMap('meta');
   doc.transact(() => { for (const k of FIELDS) if (t[k] !== undefined && m.get(k) !== t[k]) m.set(k, t[k]); });
 }
+/** Names the document itself. Every copy of it, on any computer, has the same one. */
+export function docId(doc: Y.Doc): string {
+  const m = doc.getMap('meta');
+  if (!m.get('doc')) m.set('doc', crypto.randomUUID());
+  return String(m.get('doc'));
+}
+export const peekDocId = (doc: Y.Doc) => doc.getMap('meta').get('doc') as string | undefined;
 export const readScript = (doc: Y.Doc): Script => ({ blocks: readBlocks(doc), titlePage: readTitlePage(doc) });
 export const load = (bytes: Uint8Array) => { const d = new Y.Doc(); Y.applyUpdate(d, bytes); return d; };
 export const save = (d: Y.Doc) => Y.encodeStateAsUpdate(d);

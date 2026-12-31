@@ -2,6 +2,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import * as Y from 'yjs';
 import type { Opened, ScriptInfo } from '../shared/api';
 import type { Script } from '../shared/script';
 import { layout } from '../shared/layout';
@@ -58,31 +59,64 @@ export class Library {
     }
     throw new Error('This script could not be read.');
   }
-  async open(id: string): Promise<Opened> {
+  async open(id: string, looking = true): Promise<Opened> {
     return this.inOrder(id, async () => {
       const { doc, recovered } = await this.read(id);
       if (recovered) {
         await fs.rename(this.file(id), path.join(this.dir(id), `damaged-${Date.now()}.bin`)).catch(() => {});
         await writeSafely(this.file(id), ydoc.save(doc));
       }
-      return { info: await this.info(id), state: ydoc.save(doc), recovered };
+      const { seen, ...info } = await this.info(id);
+      if (seen && looking) await this.writeInfo(info);
+      return { info, state: ydoc.save(doc), recovered, ...(seen && { seen: new Uint8Array(Buffer.from(seen, 'base64')) }) };
     });
   }
   async add(s: Script): Promise<ScriptInfo> {
     const id = randomUUID(), t = this.now().getTime();
     await fs.mkdir(this.dir(id), { recursive: true });
-    const info = { id, title: s.titlePage.title || 'Untitled script', created: t, updated: t, pages: layout(s.blocks).count };
-    await writeSafely(this.file(id), ydoc.save(ydoc.newDoc({ ...s, titlePage: { ...s.titlePage, title: info.title } })));
+    const title = s.titlePage.title || 'Untitled script', doc = ydoc.newDoc({ ...s, titlePage: { ...s.titlePage, title } });
+    const info = { id, title, created: t, updated: t, pages: layout(s.blocks).count, doc: ydoc.docId(doc) };
+    await writeSafely(this.file(id), ydoc.save(doc));
     await this.writeInfo(info);
     return info;
   }
-  async save(id: string, state: Uint8Array, i: { title: string; pages: number }) {
+  /** Bring in someone's copy of a script: into mine if I have it, otherwise as a new one. */
+  async receive(state: Uint8Array, code?: string): Promise<ScriptInfo> {
+    const doc = ydoc.load(state), name = ydoc.peekDocId(doc), s = ydoc.readScript(doc);
+    if (!name || !s.blocks.length) throw new Error('There is no script in there yet.');
+    const mine = await this.findDoc(name);
+    if (mine) return this.inOrder(mine.id, async () => {
+      const { trashedAt: _, ...info } = await this.info(mine.id), here = (await this.read(mine.id)).doc;
+      const seen = info.seen ?? Buffer.from(Y.encodeStateVector(here)).toString('base64');
+      Y.applyUpdate(here, state);
+      const now = ydoc.readScript(here);
+      await this.backup(mine.id);
+      await writeSafely(this.file(mine.id), ydoc.save(here));
+      const next = { ...info, seen, doc: name, ...(code && { code }), title: now.titlePage.title || info.title, pages: layout(now.blocks).count, updated: this.now().getTime() };
+      await this.writeInfo(next);
+      return next;
+    });
+    const id = randomUUID(), t = this.now().getTime();
+    await fs.mkdir(this.dir(id), { recursive: true });
+    const info: ScriptInfo = { id, title: s.titlePage.title || 'Untitled script', created: t, updated: t, pages: layout(s.blocks).count, doc: name, ...(code && { code }) };
+    await writeSafely(this.file(id), state);
+    await this.writeInfo(info);
+    return info;
+  }
+  private async findDoc(name: string) {
+    const all = await this.list();
+    return all.find(i => i.doc === name && !i.trashedAt) ?? all.find(i => i.doc === name);
+  }
+  async setCode(id: string, code: string | null) {
+    return this.inOrder(id, async () => { const { code: _, ...i } = await this.info(id); await this.writeInfo(code ? { ...i, code } : i); });
+  }
+  async save(id: string, state: Uint8Array, i: { title: string; pages: number }, looking = true) {
     return this.inOrder(id, async () => {
-      const old = await this.info(id);
-      ydoc.load(state); // refuse to store anything unreadable
+      const { seen, ...rest } = await this.info(id), old = looking || !seen ? rest : { ...rest, seen };
+      const doc = ydoc.peekDocId(ydoc.load(state)); // also refuses to store anything unreadable
       await this.backup(id);
       await writeSafely(this.file(id), state);
-      await this.writeInfo({ ...old, title: String(i.title).trim().slice(0, 200) || 'Untitled script', pages: i.pages, updated: this.now().getTime() });
+      await this.writeInfo({ ...old, ...(doc && { doc }), title: String(i.title).trim().slice(0, 200) || 'Untitled script', pages: i.pages, updated: this.now().getTime() });
     });
   }
   /** The first save of each day keeps a copy of how the script stood before it. */
@@ -106,12 +140,12 @@ export class Library {
   }
   async rename(id: string, title: string) {
     const t = title.trim().slice(0, 200); if (!t) return;
-    const { state, info } = await this.open(id), doc = ydoc.load(state);
+    const { state, info } = await this.open(id, false), doc = ydoc.load(state);
     ydoc.writeTitlePage(doc, { title: t });
-    await this.save(id, ydoc.save(doc), { title: t, pages: info.pages });
+    await this.save(id, ydoc.save(doc), { title: t, pages: info.pages }, false);
   }
   async duplicate(id: string) {
-    const s = ydoc.readScript(ydoc.load((await this.open(id)).state));
+    const s = ydoc.readScript(ydoc.load((await this.open(id, false)).state));
     s.titlePage.title = `${s.titlePage.title || 'Untitled script'} copy`;
     return this.add(s);
   }

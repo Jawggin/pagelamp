@@ -5,9 +5,11 @@ A simple desktop screenwriting app.
     npm install
     npm start          run the app
     npm test           pagination, import/export and storage tests
-    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping)
+    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting)
+    npm run e2e -- public   two copies over the real public relays (needs the internet)
 
 - **Rename the app:** change `name` in `app.config.json`. Scripts live in a folder named after the app, so move that folder too if you already have scripts.
 - **Run a second copy with its own data:** `npm start -- --data-dir=/some/folder`
 - **Pages:** `src/shared/layout.ts` decides every line and page break. The editor and the PDF both draw from it.
+- **Co-writing:** `src/shared/sync.ts` keeps two copies equal, `src/renderer/link.ts` connects them with Trystero. Public relays only introduce the two computers; they see a hash of the code and encrypted connection details, never the script.
 - **After a major Electron upgrade:** run `node scripts/line-breaks.mjs`, then `npm run e2e -- wrapping`.

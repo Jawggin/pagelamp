@@ -43,10 +43,10 @@ export function setText(tr: Transaction, pos: number, node: Node, next: string) 
 const manager = (state: EditorState) => yUndoPluginKey.getState(state)?.undoManager;
 /** Start a new undo step. */
 export const step = (state: EditorState) => manager(state)?.stopCapturing();
-let converted: { raw: string; doc: Node } | null = null, declined: string | null = null;
+let converted: { raw: string; depth: number } | null = null, declined: string | null = null;
 export const undo: Command = state => {
   // Undoing a conversion means "no, I meant what I typed": do not convert that text again.
-  if (converted && state.doc.eq(converted.doc)) declined = converted.raw;
+  if (converted && manager(state)?.undoStack.length === converted.depth) declined = converted.raw;
   converted = null;
   return yUndo(state) as unknown as boolean;
 };
@@ -111,7 +111,7 @@ export const enter = (plain: () => boolean): Command => (state, dispatch, view) 
       const end = c.pos + made.reduce((n, m) => n + m.nodeSize, 0);
       dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
       step(view.state);
-      converted = { raw: text, doc: view.state.doc };
+      converted = { raw: text, depth: manager(view.state)?.undoStack.length ?? 0 };
       return true;
     }
   }

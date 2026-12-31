@@ -1,4 +1,5 @@
-import { app, BrowserWindow, Menu, MenuItemConstructorOptions, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { app, BrowserWindow, clipboard, Menu, MenuItemConstructorOptions, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,6 +9,7 @@ import { block, type Script } from '../shared/script';
 import { parseFountain, toFountain } from '../shared/fountain';
 import { parseFdx, toFdx } from '../shared/fdx';
 import { toPdf } from '../shared/pdf';
+import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
 import { Library, writeSafely } from './library';
 
 app.setName(config.name);
@@ -22,7 +24,10 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 let win: BrowserWindow | null = null;
 let library: Library;
-let settings: Settings = { theme: 'system', plainMode: true };
+let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' } };
+const relays = process.argv.find(a => a.startsWith('--relays='));
+let joins: string[] = [];
+const joinsFile = () => path.join(app.getPath('userData'), 'joins.json');
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -37,7 +42,10 @@ async function start() {
     const s = JSON.parse(await fs.readFile(settingsFile(), 'utf8'));
     if (['system', 'light', 'dark'].includes(s.theme)) settings.theme = s.theme;
     if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
+    if (typeof s.me?.id === 'string') settings.me = { id: s.me.id, name: String(s.me.name ?? '') };
   } catch { /* first run */ }
+  if (!settings.me.id) { settings.me.id = randomUUID(); await writeSafely(settingsFile(), JSON.stringify(settings, null, 2)); }
+  try { joins = JSON.parse(await fs.readFile(joinsFile(), 'utf8')).filter((x: unknown) => typeof x === 'string'); } catch { /* none */ }
   nativeTheme.themeSource = settings.theme;
   protocol.handle('app', async req => {
     const u = new URL(req.url), rel = path.normalize(decodeURIComponent(u.pathname)).replace(/^[/\\]+/, '') || 'index.html';
@@ -66,8 +74,8 @@ function openWindow() {
     width: 1240, height: 860, minWidth: 760, minHeight: 500, show: false, title: config.name,
     titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 16, y: 18 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f1efea',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true,
-      additionalArguments: [`--app-name=${encodeURIComponent(config.name)}`] },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true, backgroundThrottling: false,
+      additionalArguments: [`--app-name=${encodeURIComponent(config.name)}`, `--app-id=${config.id}`, ...(relays ? [relays] : [])] },
   });
   win = w;
   w.once('ready-to-show', () => w.show());
@@ -134,24 +142,41 @@ handle('getSettings', () => settings);
 handle('setSettings', async (s: Partial<Settings>) => {
   if (s.theme && ['system', 'light', 'dark'].includes(s.theme)) nativeTheme.themeSource = settings.theme = s.theme;
   if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
+  if (typeof s.me?.name === 'string') settings.me.name = s.me.name.trim().slice(0, 40);
   await writeSafely(settingsFile(), JSON.stringify(settings, null, 2));
   return settings;
 });
 handle('importFile', async () => {
-  const r = await dialog.showOpenDialog(win!, { title: 'Import a script', properties: ['openFile'], filters: [{ name: 'Scripts', extensions: ['fountain', 'fdx', 'txt', 'spmd'] }] });
+  const r = await dialog.showOpenDialog(win!, { title: 'Import a script', properties: ['openFile'], filters: [{ name: 'Scripts', extensions: [config.fileExtension, 'fountain', 'fdx', 'txt', 'spmd'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   const f = r.filePaths[0];
   if ((await fs.stat(f)).size > 20e6) throw new Error('That file is too big to be a script.');
-  const text = await fs.readFile(f, 'utf8');
+  const bytes = new Uint8Array(await fs.readFile(f));
+  if (isMergeFile(bytes)) { const { state } = readMergeFile(bytes); return { info: await library.receive(state), skipped: 0, merged: state }; }
+  if (f.endsWith('.' + config.fileExtension)) throw new Error('This script file is damaged. Ask for it to be sent again.');
+  const text = new TextDecoder().decode(bytes);
   const s = /\.fdx$/i.test(f) || /^\uFEFF?\s*<\?xml/.test(text) ? parseFdx(text) : parseFountain(text);
   if (!s.blocks.length) throw new Error('No script text was found in that file.');
   s.titlePage.title = s.titlePage.title.replace(/\s*\n\s*/g, ' ') || path.basename(f).replace(/\.[^.]+$/, '');
   return { info: await library.add(s), skipped: s.skipped };
 });
+const fileName = (t: string) => (t || 'Untitled script').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 100) || 'Script';
+handle('exportMergeFile', async (title: string, doc: string, state: Uint8Array) => {
+  const r = await dialog.showSaveDialog(win!, { title: 'Save a script file for your co-writer', defaultPath: path.join(app.getPath('documents'), `${fileName(title)}.${config.fileExtension}`), filters: [{ name: `${config.name} script`, extensions: [config.fileExtension] }] });
+  if (r.canceled || !r.filePath) return null;
+  await writeSafely(r.filePath, writeMergeFile({ doc, state }));
+  return r.filePath;
+});
+handle('setCode', (id: string, code: string | null) => library.setCode(id, code));
+handle('joins', () => joins);
+const setJoin = async (code: string, on: boolean) => { joins = [...joins.filter(c => c !== code), ...(on ? [code] : [])]; await writeSafely(joinsFile(), JSON.stringify(joins)); };
+handle('setJoin', setJoin);
+handle('finishJoin', async (code: string, state: Uint8Array) => { const i = await library.receive(state, code); await setJoin(code, false); return library.open(i.id); });
+handle('copy', (t: string) => clipboard.writeText(String(t)));
 handle('exportFile', async (s: Script, format: Format) => {
   const kind = { pdf: 'PDF', fountain: 'Fountain', fdx: 'Final Draft' }[format];
   if (!kind) throw new Error('Unknown format');
-  const name = (s.titlePage.title || 'Untitled script').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 100) || 'Script';
+  const name = fileName(s.titlePage.title);
   const r = await dialog.showSaveDialog(win!, { title: `Export ${kind}`, defaultPath: path.join(app.getPath('documents'), `${name}.${format}`), filters: [{ name: kind, extensions: [format] }] });
   if (r.canceled || !r.filePath) return null;
   let missing: string[] = [];
@@ -173,6 +198,7 @@ function buildMenu() {
     ...(mac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
     { label: 'File', submenu: [
       item('New Script', 'new', 'CmdOrCtrl+N'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
+      item('Share…', 'share'), item('Join a Script…', 'join'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
       item('Title Page…', 'titlepage'), item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [

@@ -2,14 +2,13 @@ import type { ScriptInfo } from '../shared/api';
 import { ago, api, ask, askText, attempt, btn, h, icon, menu, plural, toast } from './ui';
 
 let showTrash = false;
-export async function home(root: HTMLElement, open: (id: string) => void, create: () => void) {
+export async function home(root: HTMLElement, open: (id: string) => void, create: () => void, join: (code?: string) => void, receive: () => void) {
   document.title = api.app.name;
   const all = (await attempt(() => api.list())) ?? [];
   const live = all.filter(s => !s.trashedAt), trash = all.filter(s => s.trashedAt);
   if (!trash.length) showTrash = false;
-  const again = () => home(root, open, create);
+  const again = () => home(root, open, create, join, receive), joins = (await attempt(() => api.joins())) ?? [];
   const run = (f: () => Promise<unknown>) => attempt(f).then(again);
-  const doImport = () => importScript(open);
   const card = (s: ScriptInfo) => {
     const actions = (e: MouseEvent) => menu(e.currentTarget as HTMLElement, showTrash ? [
       { label: 'Put back', do: () => run(() => api.restore(s.id)) }, null, { label: 'Remove for good…', danger: true, do: () => run(() => api.deleteForever(s.id)) },
@@ -22,19 +21,24 @@ export async function home(root: HTMLElement, open: (id: string) => void, create
     ]);
     return h('li', { class: 'card' },
       h('button', { type: 'button', class: 'card-open', disabled: showTrash, onclick: () => open(s.id) },
-        h('span', { class: 'card-title' }, s.title), h('span', { class: 'card-info' }, `${plural(s.pages, 'page')} · ${showTrash ? 'deleted ' + ago(s.trashedAt!) : 'edited ' + ago(s.updated)}`)),
+        h('span', { class: 'card-title' }, s.title), h('span', { class: 'card-info' }, `${plural(s.pages, 'page')} · ${s.code ? 'shared · ' : ''}${showTrash ? 'deleted ' + ago(s.trashedAt!) : 'edited ' + ago(s.updated)}`)),
       h('button', { type: 'button', class: 'quiet card-more', 'aria-label': `Options for ${s.title}`, onclick: actions }, icon('more')));
   };
   const shown = showTrash ? trash : live;
   root.replaceChildren(h('div', { class: 'home' }, h('div', { class: 'drag' }),
     h('main', {},
       h('header', {}, h('h1', {}, showTrash ? 'Trash' : 'My scripts'),
-        showTrash ? btn('Back to my scripts', '', () => { showTrash = false; again(); }) : [btn('Import', 'Open a Fountain or Final Draft file', doImport), h('button', { type: 'button', class: 'primary', autofocus: true, onclick: create }, 'New script')]),
+        showTrash ? btn('Back to my scripts', '', () => { showTrash = false; again(); }) : [btn('Import', 'Open a Final Draft, Fountain or co-writer’s script file', receive), btn('Join a script', 'Use a code from your co-writer', () => join()), h('button', { type: 'button', class: 'primary', autofocus: true, onclick: create }, 'New script')]),
+      !showTrash && joins.map(c => h('div', { class: 'card joining' }, h('button', { type: 'button', class: 'card-open', onclick: () => join(c) }, h('span', { class: 'card-title' }, 'A script you are joining'), h('span', { class: 'card-info' }, 'Open this when your co-writer is online')))),
       shown.length ? h('ul', { class: 'cards' }, shown.map(card)) : h('div', { class: 'none' }, h('p', {}, 'Nothing here yet.'), h('button', { type: 'button', class: 'primary big', onclick: create }, 'Write your first script')),
       !showTrash && trash.length > 0 && h('button', { type: 'button', class: 'quiet trash-link', onclick: () => { showTrash = true; again(); } }, `Trash (${trash.length})`))));
 }
-export async function importScript(open: (id: string) => void) {
+export async function importScript(open: (id: string) => void, here?: { id: string; merge(s: Uint8Array): void }) {
   const r = await attempt(() => api.importFile()); if (!r) return;
+  if (r.merged) {
+    if (here?.id === r.info.id) here.merge(r.merged); else open(r.info.id);
+    toast('Your co-writer’s changes are in.'); return;
+  }
   open(r.info.id);
   if (r.skipped) toast('Imported. Private notes and outline headings were left out.');
 }

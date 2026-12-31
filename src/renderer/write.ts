@@ -4,11 +4,18 @@ import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark } from 'prosemirror-commands';
 import * as Y from 'yjs';
-import { initProseMirrorDoc, ySyncPlugin, yUndoPlugin } from 'y-prosemirror';
+import { initProseMirrorDoc, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin } from 'y-prosemirror';
+import { Awareness } from 'y-protocols/awareness';
 import type { Format, Opened, Settings } from '../shared/api';
 import { El, ELEMENTS, TIMES, TRANSITIONS, TitlePage, charactersIn, formatHeading, isBlank, locationsIn, parseCue, parseHeading, upper, Place } from '../shared/script';
 import { blocksToFountain, parsePasted } from '../shared/fountain';
-import { FRAGMENT, readTitlePage, save as encode, writeTitlePage } from '../shared/ydoc';
+import { MERGED } from '../shared/sync';
+import { Changes, introduce, person, signEdits } from '../shared/people';
+import { Link } from './link';
+import { shareDialog, status as linkStatus } from './share';
+import { together, togetherPlugin } from './together';
+import type { Session } from './join';
+import { FRAGMENT, docId, readTitlePage, save as encode, writeTitlePage } from '../shared/ydoc';
 import { docBlocks, fromBlock, schema, toBlock } from './schema';
 import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
@@ -23,11 +30,13 @@ const NAMES: Record<El, [string, string]> = {
   paren: ['Parenthetical', 'A short note on how a line is said, like (whispering).'],
   transition: ['Transition', 'How we move to the next scene, like CUT TO.'],
 };
-export interface Writer { menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+export interface Writer { id: string; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
-export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void): Writer {
-  const { id } = opened.info, doc = new Y.Doc();
-  Y.applyUpdate(doc, opened.state);
+export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session): Writer {
+  const { id } = opened.info, doc = session?.doc ?? new Y.Doc(), awareness = session?.awareness ?? new Awareness(doc);
+  if (!session) Y.applyUpdate(doc, opened.state);
+  let code = opened.info.code, link: Link | null = session?.link ?? null;
+  const me = () => settings.me, changes = new Changes(doc, me().id, opened.seen);
   const fragment = doc.getXmlFragment(FRAGMENT), plain = () => settings.plainMode;
 
   // ---------- saving ----------
@@ -50,14 +59,18 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   });
 
   // ---------- the page ----------
+  const hex = (c: unknown) => (/^#[0-9a-f]{6}$/i.test(String(c)) ? String(c) : '#0f766e');
+  const cursor = (u: any) => h('span', { class: 'cursor', style: `--who:${hex(u.color)}`, contenteditable: 'false' }, h('span', {}, String(u.name || 'Co-writer').slice(0, 40)));
   const mount = h('div', { class: 'sheet' }), scroller = h('div', { class: 'scroller' }, mount);
   const marks = { b: toggleMark(schema.marks.strong), i: toggleMark(schema.marks.em), u: toggleMark(schema.marks.underline) };
   const start = initProseMirrorDoc(fragment, schema);
+  let extras: ReturnType<typeof together> | undefined;
   const view: EditorView = new EditorView(mount, {
     state: EditorState.create({
       doc: start.doc,
       plugins: [
-        ySyncPlugin(fragment, { mapping: start.mapping }), yUndoPlugin(), assistPlugin(plain),
+        ySyncPlugin(fragment, { mapping: start.mapping }), yUndoPlugin({ protectedNodes: new Set(['line']) }), // undoing my line never takes a partner's words with it
+        assistPlugin(plain), togetherPlugin(), yCursorPlugin(awareness, { cursorBuilder: cursor, selectionBuilder: (u: any) => ({ style: `background-color:${hex(u.color)}38` }) }),
         keymap({
           'Enter': cmd.enter(plain), 'Shift-Enter': cmd.softBreak, 'Tab': cmd.cycleElement(1), 'Shift-Tab': cmd.cycleElement(-1),
           'Backspace': cmd.backspace, 'Mod-Backspace': cmd.backspace, 'Delete': cmd.deleteForward, 'Mod-z': cmd.undo, 'Mod-Shift-z': cmd.redo, 'Mod-y': cmd.redo, 'Mod-b': marks.b, 'Mod-i': marks.i, 'Mod-u': marks.u,
@@ -86,8 +99,39 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       else v.dispatch(v.state.tr.insertText(text.replace(/\s*\n\s*/g, ' ')).scrollIntoView());
       return true;
     },
-    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); refresh(); },
+    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); refresh(); extras?.line(); if (tr.docChanged) extras?.refresh(); },
   });
+
+  // ---------- writing together ----------
+  extras = together(view, doc, mount, me, changes, i => jump(i));
+  const shareButton = h('button', { type: 'button', class: 'share-button', onmousedown: (e: Event) => e.preventDefault(), onclick: () => share() }, 'Share');
+  let wasWith = '';
+  const showLink = () => {
+    shareButton.replaceChildren(...(link ? linkStatus(link) : ['Share']));
+    const withNow = link?.state === 'connected' ? link.partners.join(' and ') : '';
+    if (withNow && !wasWith) toast(`${withNow} is here.`);
+    wasWith = withNow;
+  };
+  const appear = () => { introduce(doc, me()); awareness.setLocalStateField('user', { id: me().id, name: me().name, color: person(doc, me().id)!.color }); };
+  const connect = () => { if (!code) return; link ??= new Link(doc, awareness, code); link.onChange = showLink; appear(); showLink(); };
+  const onPeople = () => { if (link) appear(); };
+  doc.getMap('people').observe(onPeople);
+  const sign = (tr: Y.Transaction) => { if (tr.local && tr.origin === ySyncPluginKey && tr.changed.size) signEdits(doc, me()); };
+  doc.on('afterTransaction', sign);
+  const share = async () => {
+    await shareDialog({ settings, code: () => code, link: () => link, sendFile,
+      start: async c => { docId(doc); await saveNow(); await api.setCode(id, c); code = c; connect(); },
+      stop: async () => { await api.setCode(id, null); code = undefined; const l = link; link = null; showLink(); await l?.close(); } });
+    view.focus();
+  };
+  async function sendFile() {
+    introduce(doc, me());
+    const f = await attempt(() => api.exportMergeFile(readTitlePage(doc).title, docId(doc), encode(doc)));
+    if (f) toast('Saved. Send it to your co-writer, and they open it with Import.');
+    view.focus();
+  }
+  const leave = () => { link?.close(); };
+  addEventListener('pagehide', leave);
 
   // ---------- toolbar ----------
   const elButtons = ELEMENTS.map((e, i) => btn(NAMES[e][0], `${NAMES[e][1]}  ${key(`Mod+${i + 1}`)}`, () => { cmd.setElement(e)(view.state, view.dispatch, view); view.focus(); }, { class: 'el', 'data-el-button': e }));
@@ -118,7 +162,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const context = h('div', { class: 'context-slot' }, Object.values(groups));
 
   const title = h('input', { type: 'text', class: 'title', 'aria-label': 'Script title', spellcheck: 'false', maxlength: 200, value: readTitlePage(doc).title,
-    onchange: () => { writeTitlePage(doc, { title: title.value.trim() || 'Untitled script' }); }, onfocus: () => title.select(), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { title.blur(); view.focus(); } } });
+    onchange: () => { writeTitlePage(doc, { title: title.value.trim() || 'Untitled script' }); }, onfocus: () => title.select(), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); view.focus(); } } });
   const plainSwitch = h('input', { type: 'checkbox', role: 'switch', checked: settings.plainMode, onchange: async () => { settings.plainMode = plainSwitch.checked; api.setSettings({ plainMode: plainSwitch.checked }); view.dispatch(view.state.tr); view.focus(); } });
   const undoB = btn(icon('undo'), `Undo  ${key('Mod+Z')}`, () => { cmd.undo(view.state); view.focus(); }, { class: 'quiet' }), redoB = btn(icon('redo'), `Redo  ${mac ? '⇧⌘Z' : 'Ctrl+Y'}`, () => { cmd.redo(view.state); view.focus(); }, { class: 'quiet' });
 
@@ -183,10 +227,10 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
       h('label', { class: 'switch', 'data-tip': 'Type “jake: who’s there?” or “int. kitchen night” and press Enter' }, plainSwitch, 'Plain typing'),
       undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
-      btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
+      extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
       btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
-    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, findBar, scroller)),
+    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, findBar, scroller), extras.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status)));
 
   // ---------- keep the controls and the script telling the same story ----------
@@ -241,8 +285,15 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   scroller.onmousedown = e => { if (e.target === scroller) { e.preventDefault(); view.focus(); } };
   if (opened.recovered) toast('This script was damaged, so your most recent backup was opened instead.', true);
 
+  const onMeta = () => { if (document.activeElement !== title) title.value = readTitlePage(doc).title; refresh(true); };
+  doc.getMap('meta').observe(onMeta);
+  connect();
+  if (session) { dirty = true; saveNow().catch(() => {}); }
+
   const commit = () => { if (document.activeElement === title) title.blur(); };
   return {
+    id,
+    merge: state => { Y.applyUpdate(doc, state, MERGED); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
       const inBox = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
@@ -251,6 +302,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'undo': if (typing) document.execCommand('undo'); else cmd.undo(view.state); return true;
         case 'redo': if (typing) document.execCommand('redo'); else cmd.redo(view.state); return true;
         case 'find': openFind(); return true;
+        case 'share': share(); return true;
+        case 'export-merge': sendFile(); return true;
         case 'titlepage': titlePage(); return true;
         case 'rename-character': renameCharacter(); return true;
         case 'export-pdf': exportAs('pdf'); return true;
@@ -260,6 +313,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); },
-    close: async () => { commit(); await saveNow(); view.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

@@ -1,10 +1,10 @@
 import type { Script } from './script';
-export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number }
-export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean }
+export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string }
+export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string } }
 export type Format = 'pdf' | 'fountain' | 'fdx';
-export interface Opened { info: ScriptInfo; state: Uint8Array; recovered?: boolean }
+export interface Opened { info: ScriptInfo; state: Uint8Array; recovered?: boolean; seen?: Uint8Array }
 export interface Api {
-  app: { name: string; platform: string };
+  app: { name: string; platform: string; id: string; relays?: string[] };
   list(): Promise<ScriptInfo[]>;
   create(): Promise<Opened>;
   open(id: string): Promise<Opened>;
@@ -16,7 +16,13 @@ export interface Api {
   deleteForever(id: string): Promise<void>;
   backups(id: string): Promise<string[]>;
   openBackup(id: string, date: string): Promise<ScriptInfo>;
-  importFile(): Promise<{ info: ScriptInfo; skipped: number } | null>;
+  importFile(): Promise<{ info: ScriptInfo; skipped: number; merged?: Uint8Array } | null>;
+  exportMergeFile(title: string, doc: string, state: Uint8Array): Promise<string | null>;
+  setCode(id: string, code: string | null): Promise<void>;
+  joins(): Promise<string[]>;
+  setJoin(code: string, on: boolean): Promise<void>;
+  finishJoin(code: string, state: Uint8Array): Promise<Opened>;
+  copy(text: string): Promise<void>;
   exportFile(script: Script, format: Format): Promise<{ path: string; missing: string[] } | null>;
   getSettings(): Promise<Settings>;
   setSettings(s: Partial<Settings>): Promise<Settings>;

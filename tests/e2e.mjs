@@ -7,6 +7,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { startRelay } from './relay.mjs';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const OUT = path.resolve('test-output'); mkdirSync(OUT, { recursive: true });
@@ -14,8 +15,8 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 const eq = assert.deepEqual;
 
-async function launch(dir) {
-  const app = await _electron.launch({ args: ['.', `--data-dir=${dir}`], colorScheme: 'no-override' });
+async function launch(dir, relay) {
+  const app = await _electron.launch({ args: ['.', `--data-dir=${dir}`, ...(relay ? [`--relays=${relay}`] : [])], colorScheme: 'no-override' });
   const p = await app.firstWindow();
   const errors = [];
   p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -24,7 +25,7 @@ async function launch(dir) {
   const t = {
     app, p, errors,
     type: s => p.keyboard.type(s), press: async (...k) => { for (const x of k) await p.keyboard.press(x); },
-    lines: () => p.evaluate(() => [...document.querySelectorAll('.script > p')].map(e => { const c = e.cloneNode(true); c.querySelectorAll('.gap').forEach(g => g.remove()); return [e.dataset.el, c.textContent]; })),
+    lines: () => p.evaluate(() => [...document.querySelectorAll('.script > p')].map(e => { const c = e.cloneNode(true); c.querySelectorAll('.gap,.cursor').forEach(g => g.remove()); return [e.dataset.el, c.textContent]; })),
     on: () => p.evaluate(() => document.querySelector('.el.on')?.textContent),
     ghost: () => p.evaluate(() => document.querySelector('[data-ghost]')?.dataset.ghost ?? null),
     count: () => p.textContent('.count'),
@@ -71,7 +72,112 @@ const drawn = p => p.evaluate(() => {
   return rows.map(r => ({ page: r.page, row: r.row, text: (r.caps ? r.text.toUpperCase() : r.text).trim() })).sort((a, b) => a.page - b.page || a.row - b.row);
 });
 
+const until = async (f, what, ms = 15000) => { const t = Date.now(); let last; for (;;) { try { last = await f(); if (last) return; } catch (e) { last = e; } if (Date.now() - t > ms) throw new Error(`waited for ${what}; last: ${last}`); await new Promise(r => setTimeout(r, 60)); } };
+const same = async (a, b, what) => { try { await until(async () => JSON.stringify(await a.lines()) === JSON.stringify(await b.lines()), what); } catch (e) { eq(await a.lines(), await b.lines(), what); throw e; } };
+const link = t => t.p.textContent('.share-button');
+const start = async (t, name) => { await t.menu('share'); await t.p.waitForSelector('.share'); await t.p.fill('.share [aria-label="Your name"]', name); await t.press('Enter'); await t.p.waitForSelector('.code'); const c = await t.p.textContent('.code'); await t.p.click('.share >> text=Done'); return c; };
+const join = async (t, code, name) => { await t.p.click('text=Join a script'); await t.p.waitForSelector('dialog'); await t.p.fill('[aria-label=Code]', code); await t.p.fill('dialog [aria-label="Your name"]', name); await t.press('Enter'); };
+const click = (t, n) => t.p.locator('.script > p').nth(n).click();
+/** Ana with a short shared script, and Ben's empty copy of the app. */
+async function two(dir, relay) {
+  const [a, b] = await Promise.all(['a', 'b'].map(n => launch(path.join(dir, n), relay.url)));
+  await a.fresh();
+  for (const l of ['int. attic night', 'Dust hangs in the light.', 'ana: Did you hear that?', 'ben: No.']) { await a.type(l); await a.press('Enter'); }
+  await a.press('Enter'); await a.type('Something moves.');
+  return [a, b, await start(a, 'Ana')];
+}
+const finish = async (relay, ...ts) => { for (const t of ts) eq(t.errors.filter(e => !/ERR_|WebSocket/.test(e)), []); await Promise.all(ts.map(t => t.app.close())); relay.close(); };
+
 const scenarios = {
+  async public(dir) {
+    const none = { url: undefined, close() {} }, [a, b, code] = await two(dir, none), t0 = Date.now(); await join(b, code, 'Ben'); await b.p.waitForSelector('.script', { timeout: 40000 }); console.log(`  joined over public relays in ${Date.now() - t0} ms`);
+    await until(async () => (await link(a)).includes('Connected with Ben'), 'connected'); await click(b, 1); await b.press(END); await b.type(' Hello from Ben.'); await same(a, b, 'typing');
+    await b.app.close(); const b2 = await launch(path.join(dir, 'b')), t1 = Date.now(); await b2.p.click('.card-open'); await b2.p.waitForSelector('.script'); await until(async () => (await link(b2)).includes('Connected with Ana'), 'reconnect', 40000); console.log(`  reconnected in ${Date.now() - t1} ms`);
+    await finish(none, a, b2);
+  },
+
+  async live(dir) {
+    const relay = await startRelay(), [a, b, code] = await two(dir, relay);
+    await b.p.click('text=Join a script'); await b.p.waitForSelector('dialog'); await b.p.fill('[aria-label=Code]', code.slice(0, -2) + 'ZZ'); eq(await b.p.evaluate(() => document.querySelector('[aria-label=Code]').checkValidity()), false); await b.press('Escape');
+    const t0 = Date.now(); await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); console.log(`  joined in ${Date.now() - t0} ms`);
+    eq(await b.lines(), await a.lines());
+    await until(async () => (await link(a)).includes('Connected with Ben') && (await link(b)).includes('Connected with Ana'), 'both connected');
+    assert(!JSON.stringify(relay.log).includes(code) && !JSON.stringify(relay.log).includes('ATTIC') && !JSON.stringify(relay.log).includes('Ana'), 'the relay learned something private');
+    // Both typing at once, in different lines and then the same line
+    await click(a, 1); await a.press(END); await click(b, 6); await b.press(END);
+    await Promise.all([a.type(' A long slow creak from Ana.'), b.type(' A quick thud from Ben.')]); await same(a, b, 'different lines');
+    eq((await a.lines())[1][1], 'Dust hangs in the light. A long slow creak from Ana.'); eq((await a.lines())[6][1], 'Something moves. A quick thud from Ben.');
+    await click(b, 1); await b.press(process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home'); await click(a, 1); await a.press(END);
+    await Promise.all([a.type(' ANAWASHERE'), b.type('BENWASHERE ')]); await same(a, b, 'same line'); const l = (await a.lines())[1][1]; assert(l.startsWith('BENWASHERE ') && l.endsWith(' ANAWASHERE'), l);
+    // Cursors, and no effect on layout
+    await until(() => a.p.evaluate(() => document.querySelector('.cursor')?.textContent === 'Ben'), "Ben's cursor"); await a.shot('cowrite');
+    const tops = t => t.p.evaluate(() => [...document.querySelectorAll('.script > p')].map(e => [e.offsetTop, e.offsetHeight])); eq(await tops(a), await tops(b));
+    // Undo is only mine
+    await a.press(`${MOD}+z`); await same(a, b, 'undo'); assert((await a.lines())[1][1].startsWith('BENWASHERE ')); assert(!(await a.lines())[1][1].includes('ANAWASHERE'));
+    // Undoing a new line I made keeps what my partner wrote on it
+    await a.press(END, 'Enter'); await same(a, b, 'new line'); await click(b, 2); await b.type('Ben writes here.'); await same(a, b, 'on it'); await a.press(`${MOD}+z`); await same(a, b, 'undo line'); assert(JSON.stringify(await a.lines()).includes('Ben writes here.'));
+    // Title travels too, and plain typing converts for both
+    const untouched = await b.lines(); await b.p.fill('.title', 'The Attic'); await b.press('Enter'); eq(await b.lines(), untouched); await until(async () => (await a.p.inputValue('.title')) === 'The Attic', 'title');
+    // Notes
+    await click(a, 1); await a.p.click('text=Notes'); await a.p.selectOption('.compose select', { label: 'For Ben' }); await a.p.fill('.compose textarea', 'Shorter?'); await a.p.click('text=Add note');
+    await b.p.waitForSelector('.pin'); await b.p.click('.pin'); await until(async () => (await b.p.textContent('.note-card')).includes('From Ana, for you'), 'note'); assert.match(await b.p.textContent('.compose .quote'), /^On: \S/); eq(await b.p.evaluate(() => { const s = document.querySelector('.scroller'), q = document.querySelector('.compose .quote').getBoundingClientRect(), n = document.querySelector('.notes'); return [s.scrollWidth <= s.clientWidth, q.height > 10, n.scrollTop]; }), [true, true, 0]); await b.shot('notes');
+    await b.p.click('.note-card >> text=Done'); await until(async () => (await a.p.locator('.pin').count()) === 0, 'note done');
+    eq(await a.p.locator('.changed').count(), 0); // live typing is not "what changed"
+    // One closes; the other is told. Reopening reconnects on its own.
+    await b.app.close(); await until(async () => (await link(a)).includes('Waiting'), 'waiting'); await click(a, 0); await a.press(END, 'Enter'); await a.type('While Ben was away.');
+    const b2 = await launch(path.join(dir, 'b'), relay.url); await b2.p.click('.card-open'); await b2.p.waitForSelector('.script'); await same(a, b2, 'reconnect');
+    await until(async () => (await b2.p.locator('.changed').allTextContents()).join('') === 'While Ben was away.', 'highlight'); assert.match(await b2.p.textContent('.changes'), /Ana changed 1 line/); assert.match(await b2.p.locator('.changed').first().getAttribute('title'), /Ana/); await b2.shot('changed');
+    await b2.p.click('text=Got it'); await until(async () => (await b2.p.locator('.changed').count()) === 0, 'cleared');
+    await finish(relay, a, b2);
+  },
+
+  async dropout(dir) {
+    // The connection drops while both apps stay open, both keep writing, then it comes back.
+    const relay = await startRelay(), [a, b, code] = await two(dir, relay); await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); await until(async () => (await link(a)).includes('Connected'), 'connected');
+    await b.p.context().setOffline(true); await until(async () => (await link(b)).includes('offline') && (await link(a)).includes('Waiting'), 'offline'); await b.shot('offline');
+    await click(a, 1); await a.press(END); await a.type(' Ana alone.'); await click(b, 1); await b.press(process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home'); await b.type('Ben alone. ');
+    await click(b, 5); await b.p.keyboard.press(`${MOD}+2`); await click(a, 5); await a.press(END); await a.type(' Really?'); // he changes the line's type while she writes in it
+    assert.notDeepEqual(await a.lines(), await b.lines());
+    await b.p.context().setOffline(false); await same(a, b, 'back online'); const l = await a.lines(); eq(l[1][1], 'Ben alone. Dust hangs in the light. Ana alone.'); eq(l[5], ['action', 'No. Really?']); eq(l.length, 7);
+    await until(async () => (await b.p.textContent('.changes')).includes('Ana changed'), 'changes');
+    await finish(relay, a, b);
+  },
+
+  async apart(dir) {
+    // Both edit with no connection at all, then merge: first through a file, then live.
+    const relay = await startRelay(); let [a, b, code] = await two(dir, relay); await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); await b.saved(); await until(async () => (await link(a)).includes('Connected'), 'connected');
+    await Promise.all([a.app.close(), b.app.close()]);
+    [a, b] = await Promise.all(['a', 'b'].map(n => launch(path.join(dir, n), 'ws://localhost:9'))); for (const t of [a, b]) { await t.p.click('.card-open'); await t.p.waitForSelector('.script'); }
+    await click(a, 6); await a.press(END, 'Enter'); await a.type('Ana adds an ending.'); await click(b, 1); await b.press(END, 'Enter'); await b.type('Ben adds a beginning.'); await click(b, 3); await b.press('Backspace');
+    const f1 = path.join(dir, 'from-a.pagelamp'), f2 = path.join(dir, 'from-b.pagelamp'); await a.exported('export-merge', f1); await b.exported('export-merge', f2);
+    await b.openFrom(f1); await b.menu('import'); await until(async () => JSON.stringify(await b.lines()).includes('Ana adds an ending.'), 'merged into open script'); await until(async () => /Ana changed/.test(await b.p.textContent('.changes')), 'changes bar');
+    const once = await b.lines(); await b.menu('import'); await b.p.waitForTimeout(400); eq(await b.lines(), once); // again: no duplicates
+    await a.p.click('[aria-label="My scripts"]'); await a.p.waitForSelector('.home'); await a.openFrom(f2); await a.p.click('text=Import'); await a.p.waitForSelector('.script'); eq(await a.lines(), once); await until(async () => (await a.p.locator('.changed').allTextContents()).join('').includes('Ben adds a beginning.'), 'highlight after file');
+    for (const t of [a, b]) { await t.p.click('[aria-label="My scripts"]'); await t.p.waitForSelector('.home'); eq(await t.p.locator('.card').count(), 1); }
+    await Promise.all([a.app.close(), b.app.close()]);
+    [a, b] = await Promise.all(['a', 'b'].map(n => launch(path.join(dir, n), relay.url))); for (const t of [a, b]) { await t.p.click('.card-open'); await t.p.waitForSelector('.script'); }
+    await until(async () => (await link(a)).includes('Connected'), 'live again'); eq(await a.lines(), once); eq(await b.lines(), once);
+    // Someone who only ever got the file, then uses the code: still one script
+    const c = await launch(path.join(dir, 'c'), relay.url); await c.openFrom(f1); await c.p.click('text=Import'); await c.p.waitForSelector('.script'); await c.p.click('[aria-label="My scripts"]'); await c.p.waitForSelector('.home');
+    await join(c, code, 'Cy'); await c.p.waitForSelector('.script'); await same(c, a, 'third copy'); await c.p.click('[aria-label="My scripts"]'); await c.p.waitForSelector('.home'); eq(await c.p.locator('.card').count(), 1);
+    await finish(relay, a, b, c);
+  },
+
+  async waiting(dir) {
+    // Joining while the other person is away: nothing to type into, and it survives a restart.
+    const relay = await startRelay(); let [a, b, code] = await two(dir, relay); await a.saved(); await a.app.close();
+    await join(b, code.toLowerCase().replaceAll('-', ' '), 'Ben'); await b.p.waitForSelector('.waiting'); await until(async () => (await b.p.textContent('.share-state')).includes('Waiting'), 'waiting'); await b.type('typing into nothing'); eq(await b.p.locator('.script').count(), 0); await b.shot('joining');
+    await b.app.close(); b = await launch(path.join(dir, 'b'), relay.url); await b.p.click('.joining button'); await b.p.waitForSelector('.waiting');
+    a = await launch(path.join(dir, 'a'), relay.url); await a.p.click('.card-open'); await a.p.waitForSelector('.script'); await b.p.waitForSelector('.script', { timeout: 15000 }); await same(a, b, 'arrived');
+    await b.p.click('[aria-label="My scripts"]'); await b.p.waitForSelector('.home'); eq(await b.p.locator('.joining').count(), 0); await b.shot('home-shared'); await b.p.click('.card-open'); await b.p.waitForSelector('.script');
+    // Both clear the whole script at once, then carry on
+    await until(async () => (await link(a)).includes('Connected'), 'connected'); await Promise.all([a, b].map(async t => { await click(t, 0); await t.press(`${MOD}+a`, 'Backspace'); }));
+    await b.p.waitForTimeout(500); await click(a, 0); await a.type('Fresh start.'); await same(a, b, 'after clearing'); await click(b, 0); await b.press(END); await b.type(' Yes.'); await same(a, b, 'still in step'); assert(JSON.stringify(await a.lines()).includes('Fresh start. Yes.'), JSON.stringify(await a.lines()));
+    // Stop sharing
+    await a.menu('share'); await a.p.waitForSelector('.share'); await a.p.waitForTimeout(300); await a.shot('share'); await a.p.click('text=Stop sharing'); await until(async () => (await link(a)) === 'Share', 'stopped'); await until(async () => (await link(b)).includes('Waiting'), 'b sees it');
+    await finish(relay, a, b);
+  },
+
   async wrapping(dir) {
     // Our line breaks against the browser's, on thousands of odd strings. If these differ, page counts drift.
     const t = await launch(dir), { p } = t;
@@ -277,11 +383,12 @@ const scenarios = {
   },
 };
 
-const want = process.argv.slice(2), names = want.length ? want : Object.keys(scenarios);
-const results = await Promise.all(names.map(async n => {
+const want = process.argv.slice(2), names = want.length ? want : Object.keys(scenarios).filter(n => n !== 'public'); // 'public' needs the internet
+const queue = [...names], results = [], run = async n => {
   const dir = mkdtempSync(path.join(tmpdir(), 'e2e-')); const t0 = Date.now();
   try { await Promise.race([scenarios[n](dir), new Promise((_, no) => setTimeout(() => no(new Error('timed out after 60s')), 60000).unref())]); console.log(`PASS ${n} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); return true; }
   catch (e) { console.log(`FAIL ${n}\n${(e.stack ?? e).toString().slice(0, 1800)}`); return false; }
   finally { rmSync(dir, { recursive: true, force: true }); }
-}));
+};
+await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) results.push(await run(queue.shift())); })); // four at a time
 process.exit(results.every(Boolean) ? 0 : 1);

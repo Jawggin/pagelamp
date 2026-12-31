@@ -17,7 +17,8 @@
     "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
@@ -29,6 +30,7 @@
     "prosemirror-state": "^1.4.4",
     "prosemirror-transform": "^1.14.0",
     "prosemirror-view": "^1.46.0",
+    "trystero": "^0.27.1",
     "y-prosemirror": "^1.3.7",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
