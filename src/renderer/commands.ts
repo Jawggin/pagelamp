@@ -104,8 +104,8 @@ export const enter = (plain: () => boolean): Command => (state, dispatch, view) 
       step(state);
       // Shown exactly as typed first, outside history, so one undo lands on the raw text and not on capitals.
       if (isCaps(el)) { dispatch(state.tr.setNodeMarkup(c.pos, null, { el: 'action' }).setMeta('addToHistory', false)); state = view.state; step(state); }
-      const node = state.doc.nodeAt(c.pos)!;
-      const made = parts.map(p => (p.text !== undefined ? line(p.el, p.text) : schema.node('line', { el: p.el }, node.content.cut(p.from!, p.to))));
+      const node = state.doc.nodeAt(c.pos)!, color = c.node.attrs.color; // tidying a heading keeps its color
+      const made = parts.map(p => (p.text !== undefined ? schema.node('line', { el: p.el, color: p.el === 'scene' ? color : null }, p.text ? schema.text(p.text) : undefined) : schema.node('line', { el: p.el }, node.content.cut(p.from!, p.to))));
       const last = parts[parts.length - 1].el;
       const tr = state.tr.replaceWith(c.pos, c.pos + node.nodeSize, [...made, line(NEXT[last])]);
       const end = c.pos + made.reduce((n, m) => n + m.nodeSize, 0);
@@ -184,6 +184,11 @@ export function insertLines(state: EditorState, nodes: Node[]): Transaction {
 export const wholeLines = (s: Slice) => { const out: Node[] = []; (s.content as Fragment).forEach(n => n.type.name === 'line' && out.push(n)); return out; };
 
 // ---------- used by the toolbar ----------
+export function setLineColor(view: EditorView, index: number, color: string | null) {
+  const { doc } = view.state; if (index < 0 || index >= doc.childCount) return;
+  const node = doc.child(index); if (node.attrs.color === color) return;
+  view.dispatch(view.state.tr.setNodeMarkup(posOf(doc, index), null, { ...node.attrs, color }));
+}
 export function setLineText(view: EditorView, index: number, text: string) {
   const doc = view.state.doc; if (index < 0 || index >= doc.childCount) return;
   const tr = setText(view.state.tr, posOf(doc, index), doc.child(index), text);

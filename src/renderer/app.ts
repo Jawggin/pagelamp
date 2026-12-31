@@ -1,7 +1,8 @@
 import { home, importScript } from './home';
 import { api, attempt, mac } from './ui';
 import { waitToJoin } from './join';
-import { joinDialog } from './share';
+import { joinDialog, setFriends } from './share';
+import { type Friends, friendsList } from './friends';
 import { Writer, write } from './write';
 import type { Opened } from '../shared/api';
 import type { Script } from '../shared/script';
@@ -15,8 +16,8 @@ if (mac) document.body.classList.add('mac');
 const over = h('div', { id: 'learn', hidden: true });
 const tab = (name: string, on: boolean) => h('button', { type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false', onmousedown: (e: Event) => e.preventDefault(), onclick: () => showLearn(name === 'Learn') }, name);
 const scriptTab = tab('Script', true), learnTab = tab('Learn', false);
-const updates = updateButton();
-root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Script or Learn' }, scriptTab, learnTab), updates.button)); root.after(over);
+const updates = updateButton(), corner = h('div', { class: 'corner' }, updates.button);
+root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Script or Learn' }, scriptTab, learnTab), corner)); root.after(over);
 let learn: ReturnType<typeof learnView> | null = null;
 async function showLearn(on: boolean, lesson?: string) {
   if (on && !learn) learn = learnView(over, await api.getSettings(), s => { showLearn(false); create(s); });
@@ -60,6 +61,7 @@ async function join(code?: string) {
 const openWaiting = () => importScript(open, writer ?? undefined, api.takeFile);
 api.onMenu(c => {
   if (c === 'update') { updates.look(true); return; }
+  if (c === 'friends') { if (!document.querySelector('dialog[open]')) friends?.show(); return; }
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
   if (!over.hidden) { if (['undo', 'redo', 'find'].includes(c)) { learn!.menu(c); return; } showLearn(false); }
   if (writer?.menu(c)) return;
@@ -68,3 +70,5 @@ api.onMenu(c => {
 });
 api.onFlush(async () => { await writer?.flush(); });
 showHome().then(openWaiting);
+let friends: Friends | null = null;
+friendsList({ join: c => { showLearn(false); join(c); }, script: () => writer?.offer ?? null }).then(f => { friends = f; setFriends(f); corner.append(f.button); });

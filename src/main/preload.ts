@@ -7,7 +7,7 @@ const api: Api = {
   app: { name, platform: process.platform, id: arg('app-id') ?? 'app', version: arg('app-version') ?? '', relays: arg('relays')?.split(',') },
   list: call('list'), create: call('create'), setDismissed: call('setDismissed'), setVoices: call('setVoices'), open: call('open'), save: call('save'), rename: call('rename'), duplicate: call('duplicate'),
   trash: call('trash'), restore: call('restore'), deleteForever: call('deleteForever'), backups: call('backups'), openBackup: call('openBackup'),
-  exportMergeFile: call('exportMergeFile'), setCode: call('setCode'), joins: call('joins'), setJoin: call('setJoin'), finishJoin: call('finishJoin'), copy: call('copy'), checkUpdate: call('checkUpdate'), installUpdate: call('installUpdate'), openUpdatePage: call('openUpdatePage'),
+  exportMergeFile: call('exportMergeFile'), setCode: call('setCode'), joins: call('joins'), setJoin: call('setJoin'), finishJoin: call('finishJoin'), copy: call('copy'), getFriends: call('getFriends'), setFriends: call('setFriends'), checkUpdate: call('checkUpdate'), installUpdate: call('installUpdate'), openUpdatePage: call('openUpdatePage'),
   onUpdateProgress: f => { ipcRenderer.on('update-progress', (_e, n) => f(Number(n))); },
   importFile: call('importFile'), takeFile: call('takeFile'), exportFile: call('exportFile'), getSettings: call('getSettings'), setSettings: call('setSettings'),
   onMenu: f => { ipcRenderer.on('menu', (_e, c) => f(String(c))); },

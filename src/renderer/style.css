@@ -178,3 +178,20 @@ dialog h2 { margin: 0 0 14px; font-size: 16px; } dialog form { display: grid; ga
 
 .strip { position: relative; } .update { position: absolute; right: 12px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; padding: 4px 12px; -webkit-app-region: no-drag; } .update:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); } .update:disabled { opacity: .8; }
 .linkish { border: 0; background: none !important; padding: 0; text-decoration: underline; color: var(--accent); }
+
+/* scene colors (optional organizing aid) */
+[data-color=red] { --dot: #d1453b; } [data-color=orange] { --dot: #c9771a; } [data-color=green] { --dot: #3f9142; }
+[data-color=blue] { --dot: #3b7dd8; } [data-color=purple] { --dot: #8a5cd1; } [data-color=pink] { --dot: #c84b8c; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--dot); border: 1px solid var(--line); margin-right: 8px; vertical-align: -1px; }
+.swatch.none { background: repeating-linear-gradient(45deg, transparent, transparent 3px, var(--soft) 3px, var(--soft) 4px); }
+.scene-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot); flex: none; align-self: center; }
+:is(.script, .sample-text) p[data-el=scene][data-color] { background: color-mix(in srgb, var(--dot) 13%, transparent); box-shadow: -5px 0 var(--dot); }
+
+.practice .color-button { display: none; } .menu .swatch { margin-right: 8px; }
+
+/* friends */
+.corner { position: absolute; right: 12px; display: flex; gap: 8px; -webkit-app-region: no-drag; } .corner .update { position: static; } .friends-button { padding: 4px 12px; } .friends-button.calling { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+dialog.friends { width: 460px; } .friends-body { display: grid; gap: 14px; } .friends-body h2 { margin: 0; } .friends-body p { max-width: none; } .friend-list { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow: auto; }
+.friend { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-top: 1px solid var(--line); } .friend .dot { margin-right: 4px; } .friend-who { flex: 1; min-width: 0; display: grid; } .friend-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invite { display: flex; align-items: center; gap: 8px; background: var(--accent-bg); border-radius: 10px; padding: 12px; } .invite > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .add-friend .code-in { width: 100%; min-width: 0; } .add-friend .code { font-size: 13px; } .share-friends { display: grid; gap: 8px; } .share-friends .row { flex-wrap: wrap; } .share-friends button { flex: none; }
+.toast { top: auto; right: auto; margin: 0; border: 0; }

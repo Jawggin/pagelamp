@@ -34,14 +34,15 @@ export function icon(n: string) {
 export function toast(text: string, bad = false) {
   document.querySelector('.toast')?.remove();
   const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: 'status' }, text);
-  document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 4000);
+  t.setAttribute('popover', 'manual'); document.body.append(t); t.showPopover(); // above any open window
+  setTimeout(() => t.remove(), bad ? 7000 : 4000);
 }
 /** Run something the user asked for, and say so plainly if it fails. */
 export const attempt = async <T>(f: () => Promise<T>): Promise<T | undefined> => {
   try { return await f(); } catch (e) { toast(String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''), true); return undefined; }
 };
 
-export interface Item { label: string; do: () => void; checked?: boolean; danger?: boolean; hint?: string }
+export interface Item { label: string | Node; do: () => void; checked?: boolean; danger?: boolean; hint?: string }
 let closeOpen: (() => void) | null = null, openFor: HTMLElement | null = null;
 export function menu(anchor: HTMLElement, items: (Item | null)[]) {
   const again = openFor === anchor; closeOpen?.(); if (again) return;
@@ -49,7 +50,7 @@ export function menu(anchor: HTMLElement, items: (Item | null)[]) {
   const el = h('div', { class: 'menu', role: 'menu' }, items.map(i => i
     ? h('button', { role: 'menuitem', type: 'button', class: i.danger ? 'danger' : '', onclick: () => { close(); i.do(); } }, h('span', { class: 'tick' }, i.checked ? '✓' : ''), i.label, i.hint && h('span', { class: 'menu-note' }, i.hint))
     : h('hr')));
-  document.body.append(el);
+  (anchor.closest('dialog') ?? document.body).append(el); // a window covers everything outside it
   const r = anchor.getBoundingClientRect();
   el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
   el.style.top = `${r.bottom + 6 + el.offsetHeight > innerHeight ? Math.max(8, r.top - el.offsetHeight - 6) : r.bottom + 6}px`;

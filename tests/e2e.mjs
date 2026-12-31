@@ -90,7 +90,44 @@ const finish = async (relay, ...ts) => { for (const t of ts) eq(t.errors.filter(
 
 const headings = t => t.p.locator('.scenes button').allTextContents();
 const drag = async (t, from, to, below) => { const li = t.p.locator('.scenes li'), b = await li.nth(to).boundingBox(); await li.nth(from).dragTo(li.nth(to), { targetPosition: { x: 40, y: below ? b.height - 3 : 3 } }); };
+const addFriend = async (t, name, paste) => { const { p } = t; await p.click('.friends-button'); await p.click('dialog.friends >> text=Add a friend'); await p.waitForSelector('dialog'); if (await p.locator('dialog [aria-label="What should friends call you?"]').count()) { await p.fill('dialog input', name); await t.press('Enter'); } await p.waitForSelector('.add-friend'); const code = await p.textContent('.add-friend .code'); if (paste) await p.fill('[aria-label="Friend\'s code"]', paste); else await p.click('.add-friend >> text=Copy'); await p.click('.add-friend .primary'); await p.waitForSelector('dialog.friends'); return code; };
+const pals = t => t.p.locator('.friend .friend-who').allTextContents();
 const scenarios = {
+  async friends(dir) {
+    const relay = await startRelay(), dirs = ['a', 'b', 'c'].map(n => path.join(dir, n)); let [a, b, c] = await Promise.all(dirs.map(d => launch(d, relay.url)));
+    const code = await addFriend(a, 'Ana'); eq(await pals(a), ['New friendWaiting for them to add your code']); await a.shot('friends-waiting');
+    // Wrong kinds of code are explained, not accepted
+    await b.p.click('text=Join a script'); await b.p.fill('[aria-label=Code]', code); assert.match(await b.p.evaluate(() => document.querySelector('[aria-label=Code]').validationMessage), /friend code/); await b.press('Escape');
+    await addFriend(b, 'Ben', code); await until(async () => (await pals(a))[0] === 'BenOnline' && (await pals(b))[0] === 'AnaOnline', 'both online'); eq(await b.p.locator('.friend button >> text=Invite').count(), 0); // no script open yet
+    // The code is used up: a third person gets nowhere, and is not told anything
+    await addFriend(c, 'Cy', code); await c.p.waitForTimeout(1500); eq(await pals(a), ['BenOnline']);
+    // Invite from a script that was never shared; Ben says yes
+    await a.p.click('dialog.friends >> text=Done'); await a.fresh(); await a.type('int. attic night'); await a.press('Enter'); await a.type('Dust.'); await a.p.fill('.title', 'The Attic'); await a.press('Enter');
+    await a.p.click('.friends-button'); await a.p.click('.friend >> text=Invite'); assert(await a.p.evaluate(() => document.querySelector('.toast').matches(':popover-open'))); await a.shot('friends-toast'); await b.p.waitForSelector('.invite'); assert.match(await b.p.textContent('.invite'), /The Attic.*Ana invited you/); await b.shot('friends-invite'); eq((await b.p.evaluate(() => window.api.list())).length, 0); // nothing happens until he accepts
+    await b.p.click('.invite >> text=Join'); await b.p.waitForSelector('.script'); await a.p.click('dialog.friends >> text=Done'); await same(a, b, 'joined by invitation'); await until(async () => (await link(a)).includes('Connected with Ben'), 'connected'); await b.type(' From Ben.'); await same(a, b, 'writing together');
+    const log = JSON.stringify(relay.log); for (const secret of [code, code.slice(7), 'Ana', 'Attic', 'ATTIC']) assert(!log.includes(secret), 'the relay learned ' + secret);
+    // Ben leaves; Ana sees it, and an invitation waits for him
+    await b.app.close(); await a.p.click('.friends-button'); await until(async () => (await pals(a))[0] === 'BenOffline', 'offline'); await a.p.click('dialog.friends >> text=Done'); await a.menu('new'); await until(async () => (await a.p.inputValue('.title')) === 'Untitled script', 'new script'); await a.type('int. barn day'); await a.p.fill('.title', 'The Barn'); await a.press('Enter');
+    await a.menu('share'); await a.p.waitForSelector('.share-friends'); await a.shot('share-friends'); await a.p.click('.share-friends >> text=Ben'); await a.p.waitForSelector('.share .code'); await a.p.click('.share >> text=Done'); await a.p.click('.friends-button'); await until(async () => (await pals(a))[0] === 'BenOffline · invitation waiting', 'queued'); await a.saved();
+    b = await launch(dirs[1], relay.url); await until(async () => /1 invite/.test(await b.p.textContent('.friends-button')), 'delivered later'); await until(async () => (await pals(a))[0] === 'BenOnline', 'delivered once'); await b.p.click('.friends-button'); await b.p.click('.invite >> text=No thanks'); eq(await b.p.locator('.invite').count(), 0);
+    // Appear offline, a name of my own for him, and removing
+    await b.p.click('dialog.friends >> text=Appear offline'); await until(async () => (await pals(a))[0] === 'BenOffline', 'hidden'); await b.p.click('dialog.friends >> text=Appear offline'); await until(async () => (await pals(a))[0] === 'BenOnline', 'back');
+    await a.p.click('.friend [aria-label^=Options]'); await a.p.click('.menu >> text=Change name'); await a.p.fill('dialog >> [aria-label="What do you call them?"]', 'Benny'); await a.press('Enter'); await until(async () => (await pals(a))[0] === 'BennyOnline', 'renamed'); await a.shot('friends');
+    await a.p.click('.friend [aria-label^=Options]'); await a.p.click('.menu >> text=Remove'); await a.p.locator('dialog', { hasText: 'Remove Benny' }).locator('.primary').click(); await until(async () => (await pals(a)).length === 0, 'removed'); await until(async () => (await pals(b))[0] === 'AnaOffline', 'gone for Ben');
+    await finish(relay, a, b, c);
+  },
+
+  async colors(dir) {
+    const t = await launch(dir), { p } = t; await t.fresh(); for (const l of ['int. barn day', 'Hay.', 'ext. pond night', 'Frogs.', 'int. barn night', 'Dark.']) { await t.type(l); await t.press('Enter'); }
+    const colors = () => p.locator('.script > p[data-el=scene]').evaluateAll(e => e.map(x => x.dataset.color ?? '')), dots = () => p.locator('.scenes li').evaluateAll(e => e.map(x => x.querySelector('.scene-dot')?.dataset.color ?? '')), pick = async s => { await p.click('.color-button'); await p.locator('.menu button', { hasText: s }).first().click(); };
+    const before = await t.lines(), pages = await t.count(); await click(t, 0); await pick('Red'); eq(await colors(), ['red', '', '']); eq(await dots(), ['red', '', '']); await t.press(`${MOD}+z`); eq(await colors(), ['', '', '']); await t.press(`${MOD}+Shift+z`); eq(await colors(), ['red', '', '']);
+    await t.press(END); await p.selectOption('[aria-label="Time of day"]', 'LATER'); eq((await colors())[0], 'red'); await p.selectOption('[aria-label="Time of day"]', 'DAY');
+    await pick('by location'); const by = await colors(); assert(by[0] === by[2] && by[0] !== by[1] && by.every(Boolean)); await p.click('.scenes li:nth-child(1) button'); await t.shot('colors'); await drag(t, 1, 0, false); eq(await dots(), [by[1], by[0], by[0]]); await drag(t, 0, 1, true); eq(await dots(), by);
+    eq(await t.lines(), before); eq(await t.count(), pages); const f = readFileSync; for (const [c, x] of [['export-fountain', 'fountain'], ['export-fdx', 'fdx']]) { const g = path.join(OUT, 'colors.' + x); assert(!/red|orange|color/i.test((await t.exported(c, g)).toString()), 'color leaked into ' + x); }
+    await t.saved(); await p.click('[aria-label="My scripts"]'); await p.click('.card-open'); await p.waitForSelector('.script'); eq(await colors(), by); await click(t, 0); await pick('Clear all'); eq(await colors(), ['', '', '']);
+    eq(t.errors, []); await t.app.close();
+  },
+
   async moving(dir) {
     const relay = await startRelay(), [a, b, code] = await two(dir, relay); await a.press('Enter'); await a.type('ext. garden day'); await a.press('Enter'); await a.type('Bees.'); await a.press('Enter'); await a.type('int. cellar night'); await a.press('Enter'); await a.type('Jars.');
     await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); await same(a, b, 'joined'); const N = ['INT. ATTIC - NIGHT', 'EXT. GARDEN - DAY', 'INT. CELLAR - NIGHT']; eq(await headings(a), N);
@@ -492,7 +529,7 @@ const queue = [...names], results = [], run = async n => {
   const dir = mkdtempSync(path.join(tmpdir(), 'e2e-')); const t0 = Date.now();
   try { await Promise.race([scenarios[n](dir), new Promise((_, no) => setTimeout(() => no(new Error('timed out after 60s')), 60000).unref())]); console.log(`PASS ${n} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); return true; }
   catch (e) { console.log(`FAIL ${n}\n${(e.stack ?? e).toString().slice(0, 1800)}`); return false; }
-  finally { rmSync(dir, { recursive: true, force: true }); }
+  finally { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a failed scenario may still have its app open */ } }
 };
 await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) results.push(await run(queue.shift())); })); // four at a time
 process.exit(results.every(Boolean) ? 0 : 1);

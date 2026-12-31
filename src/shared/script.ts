@@ -1,7 +1,7 @@
 // The vocabulary of a script, and every rule about its text. No DOM, no Electron.
 export type El = 'scene' | 'action' | 'character' | 'dialogue' | 'paren' | 'transition';
 export interface Run { t: string; b?: boolean; i?: boolean; u?: boolean }
-export interface Block { el: El; runs: Run[] }
+export interface Block { el: El; runs: Run[]; /** A scene's color label. Never exported. */ color?: string }
 export interface TitlePage {
   title: string; author?: string; basedOn?: string; contact?: string; draft?: string; include?: boolean;
 }

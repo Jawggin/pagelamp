@@ -11,6 +11,7 @@ import { parseFdx, toFdx } from '../shared/fdx';
 import { type PdfExtras, toPdf } from '../shared/pdf';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
 import { type Update, download, pickUpdate, startWindows, swapMac, unpackMac } from './updater';
+import { cleanBook } from '../shared/friends';
 import { Library, writeSafely } from './library';
 
 app.setName(config.name);
@@ -185,6 +186,10 @@ handle('exportMergeFile', async (title: string, doc: string, state: Uint8Array) 
   return r.filePath;
 });
 handle('setCode', (id: string, code: string | null) => library.setCode(id, code));
+const friendsFile = () => path.join(app.getPath('userData'), 'friends.json');
+handle('getFriends', async () => { try { return cleanBook(JSON.parse(await fs.readFile(friendsFile(), 'utf8'))); } catch { return cleanBook({}); } });
+let savingFriends: Promise<unknown> = Promise.resolve();
+handle('setFriends', (b: unknown) => (savingFriends = savingFriends.catch(() => {}).then(() => writeSafely(friendsFile(), JSON.stringify(cleanBook(b), null, 2)))));
 handle('joins', () => joins);
 const setJoin = async (code: string, on: boolean) => { joins = [...joins.filter(c => c !== code), ...(on ? [code] : [])]; await writeSafely(joinsFile(), JSON.stringify(joins)); };
 handle('setJoin', setJoin);
@@ -251,7 +256,7 @@ function buildMenu() {
     ...(mac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
     { label: 'File', submenu: [
       item('New Script', 'new', 'CmdOrCtrl+N'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
-      item('Share…', 'share'), item('Join a Script…', 'join'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
+      item('Share…', 'share'), item('Join a Script…', 'join'), item('Friends…', 'friends', 'CmdOrCtrl+Shift+F'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
       item('Title Page…', 'titlepage'), item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [

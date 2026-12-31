@@ -8,6 +8,7 @@ import { initProseMirrorDoc, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPl
 import { Awareness } from 'y-protocols/awareness';
 import type { Format, Opened, Settings } from '../shared/api';
 import { hintDots } from './hintdots';
+import { SCENE_COLORS } from '../shared/scenecolors';
 import { reader, readingPlugin } from './reader';
 import { MOVE, followMoves, lineId, moveLines, movedTo, scenes } from '../shared/moves';
 import { listNotes, listPeople } from '../shared/people';
@@ -17,6 +18,7 @@ import { blocksToFountain, parsePasted } from '../shared/fountain';
 import { MERGED } from '../shared/sync';
 import { Changes, introduce, person, signEdits } from '../shared/people';
 import { Link } from './link';
+import { newCode } from '../shared/code';
 import { shareDialog, status as linkStatus } from './share';
 import { together, togetherPlugin } from './together';
 import type { Session } from './join';
@@ -36,7 +38,7 @@ const NAMES: Record<El, [string, string]> = {
   transition: ['Transition', 'Use it when the jump to the next scene matters. Most scenes need none.'],
 };
 const LESSON: Record<El, string> = { scene: 'new-scene', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
-export interface Writer { id: string; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+export interface Writer { id: string; offer?: () => Promise<{ code: string; title: string } | null>; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
 export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session, practice?: (b: Block[]) => void): Writer {
   const { id } = opened.info, doc = session?.doc ?? new Y.Doc(), awareness = session?.awareness ?? new Awareness(doc);
@@ -129,9 +131,12 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   doc.getMap('people').observe(onPeople);
   const sign = (tr: Y.Transaction) => { if (tr.local && tr.origin === ySyncPluginKey && tr.changed.size) signEdits(doc, me()); };
   doc.on('afterTransaction', sign);
+  const begin = async (c: string) => { docId(doc); await saveNow(); await api.setCode(id, c); code = c; connect(); };
+  /** What a friend needs to join this script, sharing it first if it is not shared yet. */
+  const offer = async () => { settings.me = (await api.getSettings()).me; if (!code) await begin(newCode()); return { code: code!, title: readTitlePage(doc).title }; };
   const share = async () => {
     await shareDialog({ settings, code: () => code, link: () => link, sendFile,
-      start: async c => { docId(doc); await saveNow(); await api.setCode(id, c); code = c; connect(); },
+      start: begin, offer,
       stop: async () => { await api.setCode(id, null); code = undefined; const l = link; link = null; showLink(); await l?.close(); } });
     view.focus();
   };
@@ -179,8 +184,35 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const ext = ([['V.O.', 'Voice over: we hear them, but they are not in the scene'], ['O.S.', 'Off screen: they are nearby, but we cannot see them']] as const).map(([x, t]) => btn(x, t, () => { cmd.step(view.state); cmd.toggleExtension(view, x); view.focus(); }, { class: 'seg', 'aria-label': x, 'data-lesson': 'voices' }));
   const CUTS: Record<string, string> = { 'FADE IN:': 'The picture appears from black, usually the very first thing in a script', 'CUT TO:': 'An ordinary cut to the next scene', 'SMASH CUT TO:': 'A sudden, jarring cut, often for shock or a joke', 'DISSOLVE TO:': 'One picture melts into the next, often to show time passing', 'FADE OUT.': 'The picture goes to black, usually at the end' };
   const cuts = TRANSITIONS.map(t => btn(t.replace(/[:.]$/, ''), CUTS[t], () => { const c = cmd.current(view.state); cmd.step(view.state); cmd.setLineText(view, c.index, t); endOfLine(); }, { class: 'seg', 'data-cut': t, 'data-lesson': t.startsWith('FADE') ? 'open-and-close' : 'transitions' }));
+  // ---------- scene colors (optional, just to organize; never exported) ----------
+  const sceneColor = () => { const c = cmd.current(view.state); return c.el === 'scene' ? (view.state.doc.child(c.index)?.attrs.color ?? '') : ''; };
+  const applyColor = (color: string) => { const c = cmd.current(view.state); if (c.el !== 'scene') return; cmd.step(view.state); cmd.setLineColor(view, c.index, color || null); view.focus(); };
+  const colorAll = (by: 'location' | 'time' | 'clear') => {
+    cmd.step(view.state);
+    const doc = view.state.doc, map = new Map<string, string>(); let tr = view.state.tr;
+    for (let i = 0; i < doc.childCount; i++) {
+      const node = doc.child(i); if (node.attrs.el !== 'scene') continue;
+      let color = '';
+      if (by !== 'clear') { const hd = parseHeading(node.textContent), key = (by === 'location' ? upper(hd.location) : hd.time) || '(none)';
+        if (!map.has(key)) map.set(key, SCENE_COLORS[map.size % SCENE_COLORS.length].id); color = map.get(key)!; }
+      if ((node.attrs.color ?? '') !== color) tr = tr.setNodeMarkup(cmd.posOf(doc, i), null, { ...node.attrs, color: color || null });
+    }
+    if (tr.docChanged) view.dispatch(tr);
+    cmd.step(view.state); view.focus();
+  };
+  const swatch = (color: string) => h('span', {}, h('span', { class: 'swatch' + (color ? '' : ' none'), 'data-color': color || undefined }), color ? SCENE_COLORS.find(c => c.id === color)!.name : 'None');
+  const colorBtn = btn('Color', 'Give this scene a color, just to help you find your way around. It is never part of the script.', e => {
+    const now = sceneColor();
+    menu(e.currentTarget as HTMLElement, [
+      ...SCENE_COLORS.map(c => ({ label: swatch(c.id), checked: now === c.id, do: () => applyColor(c.id) })),
+      { label: swatch(''), checked: !now, do: () => applyColor('') }, null,
+      { label: 'Color every scene by location', do: () => colorAll('location') },
+      { label: 'Color every scene by time of day', do: () => colorAll('time') },
+      { label: 'Clear all colors', danger: true, do: () => colorAll('clear') },
+    ]);
+  }, { class: 'quiet color-button' });
   const groups: Partial<Record<El, HTMLElement>> = {
-    scene: h('div', { class: 'context' }, h('div', { class: 'segs' }, places), locationBox, locationList, timeBox),
+    scene: h('div', { class: 'context' }, h('div', { class: 'segs' }, places), locationBox, locationList, timeBox, colorBtn),
     character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => renameCharacter(), { class: 'quiet', 'data-lesson': 'same-names' })),
     transition: h('div', { class: 'context' }, h('div', { class: 'segs' }, cuts)),
   };
@@ -211,14 +243,14 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   let dragging = -1;
   const dropAt = (li: HTMLElement, e: DragEvent) => { const r = li.getBoundingClientRect(); return [...sceneList.children].indexOf(li) + (e.clientY > r.top + r.height / 2 ? 1 : 0); };
   const clearDrop = () => sceneList.querySelectorAll('.drop-above,.drop-below').forEach(x => x.classList.remove('drop-above', 'drop-below'));
-  const sceneItem = (s: { i: number; text: string }, n: number, on: boolean) => {
+  const sceneItem = (s: { i: number; text: string }, n: number, on: boolean, color: string) => {
     const li: HTMLLIElement = h('li', { draggable: 'true',
       ondragstart: (e: DragEvent) => { dragging = n; li.classList.add('dragging'); e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/x-scene', String(n)); },
       ondragend: () => { dragging = -1; clearDrop(); refresh(true); },
       ondragover: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); clearDrop(); const at = dropAt(li, e); li.classList.add(at > n ? 'drop-below' : 'drop-above'); },
       ondrop: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); const from = dragging, at = dropAt(li, e); dragging = -1; clearDrop(); moveScene(from, at); view.focus(); } },
       h('button', { type: 'button', class: on ? 'on' : '', 'aria-current': on ? 'true' : undefined, 'data-tip': `Click to go there, drag to move it  ${mac ? '⌥↑ ⌥↓' : 'Alt+↑ ↓'}`, onclick: () => jump(s.i),
-        onkeydown: (e: KeyboardEvent) => { if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); const to = e.key === 'ArrowUp' ? n - 1 : n + 1; if (to < 0 || to >= sceneList.children.length) return; moveScene(n, to > n ? to + 1 : to); (sceneList.children[to]?.querySelector('button') as HTMLElement | null)?.focus(); } }, upper(s.text.trim()) || 'New scene'));
+        onkeydown: (e: KeyboardEvent) => { if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); const to = e.key === 'ArrowUp' ? n - 1 : n + 1; if (to < 0 || to >= sceneList.children.length) return; moveScene(n, to > n ? to + 1 : to); (sceneList.children[to]?.querySelector('button') as HTMLElement | null)?.focus(); } }, color ? h('span', { class: 'scene-dot', 'data-color': color }) : null, upper(s.text.trim()) || 'New scene'));
     return li;
   };
   const count = h('span', { class: 'count' });
@@ -317,10 +349,11 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     if (force || lastDoc !== state.doc || lastIndex !== c.index) {
       const heads = all.map((l, i) => ({ ...l, i })).filter(l => l.el === 'scene');
       const here = heads.filter(s => s.i <= c.index).pop()?.i;
-      const k = JSON.stringify([heads, here]);
+      const colors = heads.map(s => String(state.doc.child(s.i).attrs.color ?? ''));
+      const k = JSON.stringify([heads, here, colors]);
       if (sceneList.dataset.k !== k && dragging < 0) {
         sceneList.dataset.k = k;
-        sceneList.replaceChildren(...heads.map((s, n) => sceneItem(s, n, s.i === here)));
+        sceneList.replaceChildren(...heads.map((s, n) => sceneItem(s, n, s.i === here, colors[n])));
         sceneList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
       }
     }
@@ -347,7 +380,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
 
   const commit = () => { if (document.activeElement === title) title.blur(); };
   return {
-    id, focus: () => view.focus(), quiet: () => voice.stop(),
+    id, offer: practice ? undefined : offer, focus: () => view.focus(), quiet: () => voice.stop(),
     merge: state => { Y.applyUpdate(doc, state, MERGED); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;

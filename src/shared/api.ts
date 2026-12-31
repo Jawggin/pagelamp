@@ -1,4 +1,5 @@
 import type { PdfExtras } from './pdf';
+import type { Book } from './friends';
 import type { Script } from './script';
 export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[]; voices?: Record<string, string> }
 export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; muted: string[]; learned: string[] }
@@ -27,6 +28,8 @@ export interface Api {
   setJoin(code: string, on: boolean): Promise<void>;
   finishJoin(code: string, state: Uint8Array): Promise<Opened>;
   copy(text: string): Promise<void>;
+  getFriends(): Promise<Book>;
+  setFriends(b: Book): Promise<void>;
   checkUpdate(): Promise<{ version: string } | null>;
   installUpdate(): Promise<boolean>;
   openUpdatePage(): Promise<void>;
