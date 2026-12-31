@@ -1,0 +1,265 @@
+import { EditorState } from 'prosemirror-state';
+import { TextSelection } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
+import { keymap } from 'prosemirror-keymap';
+import { baseKeymap, toggleMark } from 'prosemirror-commands';
+import * as Y from 'yjs';
+import { initProseMirrorDoc, ySyncPlugin, yUndoPlugin } from 'y-prosemirror';
+import type { Format, Opened, Settings } from '../shared/api';
+import { El, ELEMENTS, TIMES, TRANSITIONS, TitlePage, charactersIn, formatHeading, isBlank, locationsIn, parseCue, parseHeading, upper, Place } from '../shared/script';
+import { blocksToFountain, parsePasted } from '../shared/fountain';
+import { FRAGMENT, readTitlePage, save as encode, writeTitlePage } from '../shared/ydoc';
+import { docBlocks, fromBlock, schema, toBlock } from './schema';
+import * as cmd from './commands';
+import { pagesKey, pagesPlugin } from './pages';
+import { assistKey, assistPlugin, clearFind, find } from './assist';
+import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, plural, toast } from './ui';
+
+const NAMES: Record<El, [string, string]> = {
+  scene: ['Scene', 'Says where and when we are. Starts each new scene.'],
+  action: ['Action', 'What we see and hear, in the present tense.'],
+  character: ['Character', 'The name of the person about to speak.'],
+  dialogue: ['Dialogue', 'The words they say out loud.'],
+  paren: ['Parenthetical', 'A short note on how a line is said, like (whispering).'],
+  transition: ['Transition', 'How we move to the next scene, like CUT TO.'],
+};
+export interface Writer { menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+
+export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void): Writer {
+  const { id } = opened.info, doc = new Y.Doc();
+  Y.applyUpdate(doc, opened.state);
+  const fragment = doc.getXmlFragment(FRAGMENT), plain = () => settings.plainMode;
+
+  // ---------- saving ----------
+  const status = h('span', { class: 'status', role: 'status' }, 'Saved');
+  let dirty = false, timer = 0, since = 0, busy: Promise<void> | null = null;
+  const saveNow = async (): Promise<void> => {
+    clearTimeout(timer);
+    if (busy) { await busy.catch(() => {}); if (!dirty) return; return saveNow(); }
+    if (!dirty) return;
+    dirty = false; since = 0;
+    busy = api.save(id, encode(doc), { title: readTitlePage(doc).title, pages: pagesKey.getState(view.state)!.layout.count });
+    try { await busy; if (!dirty) { status.textContent = 'Saved'; status.classList.remove('bad'); } }
+    catch (e) { dirty = true; status.textContent = "Couldn't save. Trying again…"; status.classList.add('bad'); timer = window.setTimeout(() => saveNow().catch(() => {}), 4000); throw e; }
+    finally { busy = null; }
+  };
+  doc.on('update', () => {
+    dirty = true; since ||= Date.now();
+    if (!status.classList.contains('bad')) status.textContent = 'Saving…';
+    clearTimeout(timer); timer = window.setTimeout(() => saveNow().catch(() => {}), Math.max(0, Math.min(500, since + 2500 - Date.now())));
+  });
+
+  // ---------- the page ----------
+  const mount = h('div', { class: 'sheet' }), scroller = h('div', { class: 'scroller' }, mount);
+  const marks = { b: toggleMark(schema.marks.strong), i: toggleMark(schema.marks.em), u: toggleMark(schema.marks.underline) };
+  const start = initProseMirrorDoc(fragment, schema);
+  const view: EditorView = new EditorView(mount, {
+    state: EditorState.create({
+      doc: start.doc,
+      plugins: [
+        ySyncPlugin(fragment, { mapping: start.mapping }), yUndoPlugin(), assistPlugin(plain),
+        keymap({
+          'Enter': cmd.enter(plain), 'Shift-Enter': cmd.softBreak, 'Tab': cmd.cycleElement(1), 'Shift-Tab': cmd.cycleElement(-1),
+          'Backspace': cmd.backspace, 'Mod-Backspace': cmd.backspace, 'Delete': cmd.deleteForward, 'Mod-z': cmd.undo, 'Mod-Shift-z': cmd.redo, 'Mod-y': cmd.redo, 'Mod-b': marks.b, 'Mod-i': marks.i, 'Mod-u': marks.u,
+          ...Object.fromEntries(ELEMENTS.map((e, i) => [`Mod-${i + 1}`, cmd.setElement(e)])),
+        }),
+        keymap(baseKeymap), pagesPlugin(),
+      ],
+    }),
+    scrollThreshold: { top: 60, bottom: 90, left: 0, right: 0 }, scrollMargin: { top: 80, bottom: 140, left: 0, right: 0 },
+    attributes: { class: 'script', spellcheck: 'true', 'aria-label': 'Script', role: 'textbox', 'aria-multiline': 'true' },
+    handleTextInput: cmd.typed,
+    clipboardTextSerializer: s => (s.content.childCount > 1 ? blocksToFountain(cmd.wholeLines(s).map(toBlock)) : s.content.textBetween(0, s.content.size, '\n')),
+    handlePaste(v, e, slice) {
+      const html = e.clipboardData?.getData('text/html') ?? '', text = e.clipboardData?.getData('text/plain') ?? '';
+      if (html.includes('data-pm-slice')) {
+        const own = cmd.wholeLines(slice);
+        if (own.length < 2) return false;
+        cmd.step(v.state); v.dispatch(cmd.insertLines(v.state, own)); return true;
+      }
+      if (!text) return true;
+      const c = cmd.current(v.state);
+      cmd.step(v.state);
+      if (text.trim().includes('\n')) { const b = parsePasted(text); if (b.length) v.dispatch(cmd.insertLines(v.state, b.map(fromBlock))); return true; }
+      const one = parsePasted(text.trim());
+      if (c.blank && one.length === 1 && one[0].el !== 'action') v.dispatch(cmd.insertLines(v.state, [fromBlock(one[0])]));
+      else v.dispatch(v.state.tr.insertText(text.replace(/\s*\n\s*/g, ' ')).scrollIntoView());
+      return true;
+    },
+    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); refresh(); },
+  });
+
+  // ---------- toolbar ----------
+  const elButtons = ELEMENTS.map((e, i) => btn(NAMES[e][0], `${NAMES[e][1]}  ${key(`Mod+${i + 1}`)}`, () => { cmd.setElement(e)(view.state, view.dispatch, view); view.focus(); }, { class: 'el', 'data-el-button': e }));
+  const markButtons = ([['b', 'B', 'Bold'], ['i', 'I', 'Italic'], ['u', 'U', 'Underline']] as const).map(([k, l, n]) =>
+    btn(l, `${n}  ${key('Mod+' + l)}`, () => { marks[k](view.state, view.dispatch); view.focus(); }, { class: 'mark mark-' + k, 'aria-label': n }));
+  const heading = () => parseHeading(cmd.current(view.state).text);
+  const setHeading = (part: object) => { const c = cmd.current(view.state); if (c.el === 'scene') cmd.setLineText(view, c.index, formatHeading({ ...heading(), ...part })); };
+  const endOfLine = () => { const c = cmd.current(view.state); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, c.pos + c.node.nodeSize - 1)).scrollIntoView()); view.focus(); };
+
+  const places = (['INT', 'EXT', 'INT/EXT'] as Place[]).map(p => btn(p, p === 'INT' ? 'Inside' : p === 'EXT' ? 'Outside' : 'Both, like someone in a doorway or a car', () => { cmd.step(view.state); setHeading({ place: p }); if (heading().location) endOfLine(); else locationBox.focus(); }, { class: 'seg', 'aria-label': p }));
+  const locationList = h('datalist', { id: 'locations' });
+  const locationBox = h('input', { type: 'text', class: 'location', list: 'locations', placeholder: 'Where?', 'aria-label': 'Location', spellcheck: 'false', autocomplete: 'off',
+    oninput: () => setHeading({ location: locationBox.value }), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); endOfLine(); } }, onblur: () => refresh() });
+  const timeBox = h('select', { 'aria-label': 'Time of day', 'data-tip': 'When does it happen?', onchange: () => { cmd.step(view.state); setHeading({ time: timeBox.value }); endOfLine(); } });
+  const whoBox = h('select', { class: 'who', 'aria-label': "Who's talking", 'data-tip': "Who's talking? Changes this line only.", onchange: async () => {
+    let name: string | null = whoBox.value;
+    if (name === '+') { name = await askText('New character', '', 'Add', 'Name'); if (!name) { refresh(true); view.focus(); return; } }
+    if (name) cmd.setSpeaker(view, parseCue(name).name);
+    view.focus();
+  } });
+  const ext = ([['V.O.', 'Voice over: we hear them, but they are not in the scene'], ['O.S.', 'Off screen: they are nearby, but we cannot see them']] as const).map(([x, t]) => btn(x, t, () => { cmd.step(view.state); cmd.toggleExtension(view, x); view.focus(); }, { class: 'seg', 'aria-label': x }));
+  const cuts = TRANSITIONS.map(t => btn(t.replace(/[:.]$/, ''), '', () => { const c = cmd.current(view.state); cmd.step(view.state); cmd.setLineText(view, c.index, t); endOfLine(); }, { class: 'seg', 'data-cut': t }));
+  const groups: Partial<Record<El, HTMLElement>> = {
+    scene: h('div', { class: 'context' }, h('div', { class: 'segs' }, places), locationBox, locationList, timeBox),
+    character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => renameCharacter(), { class: 'quiet' })),
+    transition: h('div', { class: 'context' }, h('div', { class: 'segs' }, cuts)),
+  };
+  const context = h('div', { class: 'context-slot' }, Object.values(groups));
+
+  const title = h('input', { type: 'text', class: 'title', 'aria-label': 'Script title', spellcheck: 'false', maxlength: 200, value: readTitlePage(doc).title,
+    onchange: () => { writeTitlePage(doc, { title: title.value.trim() || 'Untitled script' }); }, onfocus: () => title.select(), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { title.blur(); view.focus(); } } });
+  const plainSwitch = h('input', { type: 'checkbox', role: 'switch', checked: settings.plainMode, onchange: async () => { settings.plainMode = plainSwitch.checked; api.setSettings({ plainMode: plainSwitch.checked }); view.dispatch(view.state.tr); view.focus(); } });
+  const undoB = btn(icon('undo'), `Undo  ${key('Mod+Z')}`, () => { cmd.undo(view.state); view.focus(); }, { class: 'quiet' }), redoB = btn(icon('redo'), `Redo  ${mac ? '⇧⌘Z' : 'Ctrl+Y'}`, () => { cmd.redo(view.state); view.focus(); }, { class: 'quiet' });
+
+  // ---------- find ----------
+  const findCount = h('span', { class: 'find-count' }), findBox = h('input', { type: 'text', placeholder: 'Find in script', 'aria-label': 'Find in script',
+    oninput: () => doFind(0), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); doFind(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') closeFind(); } });
+  const findBar = h('div', { class: 'find', hidden: true }, findBox, findCount, btn(icon('up'), 'Previous', () => doFind(-1), { class: 'quiet' }), btn(icon('down'), 'Next', () => doFind(1), { class: 'quiet' }), btn(icon('close'), 'Close', () => closeFind(), { class: 'quiet' }));
+  const doFind = (m: 0 | 1 | -1) => { const r = find(view, findBox.value, m); findCount.textContent = findBox.value ? (r.total ? `${r.at + 1} of ${r.total}` : 'Not found') : ''; };
+  const openFind = () => { findBar.hidden = false; findBox.focus(); findBox.select(); if (findBox.value) doFind(0); };
+  const closeFind = () => { findBar.hidden = true; clearFind(view); view.focus(); };
+
+  // ---------- sidebar, footer ----------
+  const sceneList = h('ol', { class: 'scenes' }), side = h('nav', { class: 'side', 'aria-label': 'Scenes' }, h('h2', {}, 'Scenes'), sceneList);
+  const count = h('span', { class: 'count' });
+  const jump = (index: number) => {
+    const pos = cmd.posOf(view.state.doc, index), n = view.state.doc.child(index);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + n.nodeSize - 1)));
+    view.focus();
+    const d = view.nodeDOM(pos) as HTMLElement;
+    scroller.scrollTop += d.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 60;
+  };
+
+  // ---------- title page, export, rename ----------
+  async function titlePage() {
+    const t = readTitlePage(doc);
+    const f = (name: keyof TitlePage, ph: string, cls = '') => h('input', { type: 'text', name, value: String(t[name] ?? ''), placeholder: ph, 'aria-label': ph, class: cls, spellcheck: 'false' });
+    const fields = { title: f('title', 'Title', 'tp-title'), author: f('author', 'Your name'), basedOn: f('basedOn', 'Based on… (optional)'), draft: f('draft', 'Draft or date (optional)'), contact: h('textarea', { name: 'contact', rows: 3, placeholder: 'Contact details (optional)', 'aria-label': 'Contact details' }) };
+    fields.contact.value = t.contact ?? '';
+    const include = h('input', { type: 'checkbox', checked: t.include || !t.author });
+    const ok = await ask('', [h('div', { class: 'tp' }, fields.title, h('span', {}, 'written by'), fields.author, fields.basedOn, h('div', { class: 'tp-foot' }, fields.draft, fields.contact)), h('label', { class: 'check' }, include, 'Include this page when exporting')], 'Save', 'titlepage');
+    if (ok) {
+      writeTitlePage(doc, { title: fields.title.value.trim() || 'Untitled script', author: fields.author.value.trim(), basedOn: fields.basedOn.value.trim(), draft: fields.draft.value.trim(), contact: fields.contact.value.trim(), include: include.checked });
+      title.value = readTitlePage(doc).title; refresh(true);
+    }
+    view.focus();
+  }
+  async function exportAs(f: Format) {
+    const script = { blocks: docBlocks(view.state.doc), titlePage: readTitlePage(doc) };
+    if (!script.blocks.some(b => !isBlank(b.el, b.runs.map(r => r.t).join('')))) { toast('Write something first, then export it.'); return; }
+    const r = await attempt(() => api.exportFile(script, f));
+    if (r) toast(r.missing.length ? `Exported, but these characters are not in Courier Prime and print as “?”: ${r.missing.slice(0, 8).join(' ')}` : `Exported to ${r.path.split(/[\\/]/).pop()}`, r.missing.length > 0);
+    view.focus();
+  }
+  async function renameCharacter() {
+    const all = charactersIn(cmd.lines(view.state.doc));
+    if (!all.length) { toast('No characters yet.'); return; }
+    const i = cmd.cueIndex(view.state.doc, cmd.current(view.state).index), now = i >= 0 ? parseCue(view.state.doc.child(i).textContent).name : all[0];
+    const from = h('select', { 'aria-label': 'Character' }, all.map(n => h('option', { value: n, selected: n === now }, n))), to = h('input', { type: 'text', placeholder: 'New name', 'aria-label': 'New name', required: true, autofocus: true, maxlength: 60 });
+    const also = h('input', { type: 'checkbox' }), warn = h('p', { class: 'note' });
+    to.oninput = () => { const n = parseCue(to.value).name; warn.textContent = n !== from.value && all.includes(n) ? `${n} is already in the script. Their lines will be combined.` : ''; };
+    if (await ask('Rename character everywhere', [h('div', { class: 'row' }, from, h('span', {}, '→'), to), h('label', { class: 'check' }, also, 'Also where the name appears in action and dialogue'), warn], 'Rename')) {
+      const n = cmd.renameCharacter(view, from.value, parseCue(to.value).name, also.checked);
+      if (n) toast(`Renamed in ${plural(n, 'place')}.`);
+    }
+    view.focus();
+  }
+  const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
+  const theme = (t: Settings['theme'], label: string) => ({ label, checked: settings.theme === t, do: async () => { Object.assign(settings, await api.setSettings({ theme: t })); view.focus(); } });
+  const toggleSide = () => { root.firstElementChild!.classList.toggle('no-side'); view.focus(); };
+
+  root.replaceChildren(h('div', { class: 'write' },
+    h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
+      h('label', { class: 'switch', 'data-tip': 'Type “jake: who’s there?” or “int. kitchen night” and press Enter' }, plainSwitch, 'Plain typing'),
+      undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
+      btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
+      btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
+    h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
+    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, findBar, scroller)),
+    h('footer', {}, count, h('span', { class: 'fill' }), status)));
+
+  // ---------- keep the controls and the script telling the same story ----------
+  const setOptions = (s: HTMLSelectElement | HTMLDataListElement, items: [string, string][]) => { const k = JSON.stringify(items); if (s.dataset.k !== k) { s.dataset.k = k; s.replaceChildren(...items.map(([v, l]) => h('option', { value: v }, l))); } };
+  let lastDoc: unknown = null, lastIndex = -1;
+  function refresh(force = false) {
+    const state = view.state, c = cmd.current(state), all = cmd.lines(state.doc);
+    elButtons.forEach((b, i) => { const on = ELEMENTS[i] === c.el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    const speech = ['character', 'dialogue', 'paren'].includes(c.el), g = speech ? 'character' : c.el;
+    for (const [k, el] of Object.entries(groups)) el!.hidden = k !== g;
+    context.hidden = !groups[g];
+    if (c.el === 'scene') {
+      const hd = parseHeading(c.text);
+      places.forEach(b => b.classList.toggle('on', b.textContent === hd.place));
+      if (document.activeElement !== locationBox || lastIndex !== c.index) locationBox.value = upper(hd.location);
+      setOptions(locationList, locationsIn(all.filter((_, i) => i !== c.index)).map(l => [l, l]));
+      setOptions(timeBox, [['', 'Time…'], ...TIMES.map(t => [t, t] as [string, string]), ...(hd.time && !TIMES.includes(hd.time) ? [[hd.time, hd.time] as [string, string]] : [])]);
+      timeBox.value = hd.time;
+    }
+    if (speech) {
+      const i = cmd.cueIndex(state.doc, c.index), cue = i >= 0 ? parseCue(all[i].text) : { name: '', ext: [] };
+      const names = charactersIn(i === c.index ? all.filter((_, n) => n !== i) : all);
+      if (cue.name && !names.includes(cue.name)) names.unshift(cue.name);
+      setOptions(whoBox, [['', "Who's talking?"], ...names.map(n => [n, n] as [string, string]), ['+', '＋ New character…']]);
+      whoBox.value = cue.name;
+      ext.forEach(b => { b.classList.toggle('on', cue.ext.includes(b.textContent!)); b.disabled = !cue.name; });
+    }
+    if (c.el === 'transition') cuts.forEach(b => b.classList.toggle('on', upper(c.text.trim()) === b.dataset.cut));
+    markButtons.forEach((b, i) => { const m = [schema.marks.strong, schema.marks.em, schema.marks.underline][i], s = state.selection; b.classList.toggle('on', s.empty ? !!m.isInSet(state.storedMarks ?? s.$from.marks()) : state.doc.rangeHasMark(s.from, s.to, m)); });
+    if (force || lastDoc !== state.doc || lastIndex !== c.index) {
+      const scenes = all.map((l, i) => ({ ...l, i })).filter(l => l.el === 'scene');
+      const here = scenes.filter(s => s.i <= c.index).pop()?.i;
+      const k = JSON.stringify([scenes, here]);
+      if (sceneList.dataset.k !== k) {
+        sceneList.dataset.k = k;
+        sceneList.replaceChildren(...scenes.map(s => h('li', {}, h('button', { type: 'button', class: s.i === here ? 'on' : '', 'aria-current': s.i === here ? 'true' : undefined, onmousedown: (e: Event) => e.preventDefault(), onclick: () => jump(s.i) }, upper(s.text.trim()) || 'New scene'))));
+        sceneList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    if (force || lastDoc !== state.doc) {
+      const l = pagesKey.getState(state)!.layout, t = readTitlePage(doc);
+      count.textContent = `${plural(l.count, 'page')}${t.include ? ' + title page' : ''}${l.minutes ? ` · about ${plural(l.minutes, 'minute')}` : ''}`;
+      document.title = t.title || api.app.name;
+      if (!findBar.hidden && findBox.value) { const f = assistKey.getState(state)!.find; findCount.textContent = f.hits.length ? `${f.at + 1} of ${f.hits.length}` : 'Not found'; }
+    }
+    lastDoc = state.doc; lastIndex = c.index;
+  }
+  refresh(true);
+  const last = view.state.doc.childCount === 1 ? 1 : view.state.doc.content.size - 1;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, last)).scrollIntoView());
+  view.focus();
+  scroller.onmousedown = e => { if (e.target === scroller) { e.preventDefault(); view.focus(); } };
+  if (opened.recovered) toast('This script was damaged, so your most recent backup was opened instead.', true);
+
+  const commit = () => { if (document.activeElement === title) title.blur(); };
+  return {
+    menu(c) {
+      if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
+      const inBox = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+      const typing = inBox && document.activeElement !== locationBox;
+      switch (c) {
+        case 'undo': if (typing) document.execCommand('undo'); else cmd.undo(view.state); return true;
+        case 'redo': if (typing) document.execCommand('redo'); else cmd.redo(view.state); return true;
+        case 'find': openFind(); return true;
+        case 'titlepage': titlePage(); return true;
+        case 'rename-character': renameCharacter(); return true;
+        case 'export-pdf': exportAs('pdf'); return true;
+        case 'export-fdx': exportAs('fdx'); return true;
+        case 'export-fountain': exportAs('fountain'); return true;
+      }
+      return false;
+    },
+    flush: async () => { commit(); await saveNow(); },
+    close: async () => { commit(); await saveNow(); view.destroy(); doc.destroy(); },
+  };
+}

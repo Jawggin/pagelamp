@@ -1,0 +1,184 @@
+import { app, BrowserWindow, Menu, MenuItemConstructorOptions, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import config from '../../app.config.json';
+import type { Format, Settings } from '../shared/api';
+import { block, type Script } from '../shared/script';
+import { parseFountain, toFountain } from '../shared/fountain';
+import { parseFdx, toFdx } from '../shared/fdx';
+import { toPdf } from '../shared/pdf';
+import { Library, writeSafely } from './library';
+
+app.setName(config.name);
+// A second copy can run beside the first with its own data: --data-dir=/some/folder
+const dirArg = process.argv.find(a => a.startsWith('--data-dir='))?.slice('--data-dir='.length);
+app.setPath('userData', dirArg ? path.resolve(dirArg) : path.join(app.getPath('appData'), config.name));
+
+const ROOT = path.join(__dirname, '..');
+const ORIGIN = 'app://main';
+const mac = process.platform === 'darwin';
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
+let win: BrowserWindow | null = null;
+let library: Library;
+let settings: Settings = { theme: 'system', plainMode: true };
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.whenReady().then(start);
+}
+
+async function start() {
+  library = new Library(path.join(app.getPath('userData'), 'scripts'));
+  try {
+    const s = JSON.parse(await fs.readFile(settingsFile(), 'utf8'));
+    if (['system', 'light', 'dark'].includes(s.theme)) settings.theme = s.theme;
+    if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
+  } catch { /* first run */ }
+  nativeTheme.themeSource = settings.theme;
+  protocol.handle('app', async req => {
+    const u = new URL(req.url), rel = path.normalize(decodeURIComponent(u.pathname)).replace(/^[/\\]+/, '') || 'index.html';
+    const file = path.join(ROOT, 'dist', 'renderer', rel);
+    if (u.host !== 'main' || !file.startsWith(path.join(ROOT, 'dist', 'renderer') + path.sep)) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  buildMenu();
+  openWindow();
+  app.on('activate', () => { if (!win) openWindow(); });
+}
+app.on('window-all-closed', () => { if (!mac) app.quit(); });
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-navigate', e => e.preventDefault());
+  wc.on('will-attach-webview', e => e.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
+
+let quitting = false;
+app.on('before-quit', () => { quitting = true; });
+
+function openWindow() {
+  const w = new BrowserWindow({
+    width: 1240, height: 860, minWidth: 760, minHeight: 500, show: false, title: config.name,
+    titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 16, y: 18 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f1efea',
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true,
+      additionalArguments: [`--app-name=${encodeURIComponent(config.name)}`] },
+  });
+  win = w;
+  w.once('ready-to-show', () => w.show());
+  w.loadURL(ORIGIN + '/index.html');
+  // Nothing closes until the last words are on disk.
+  let flushed = false;
+  w.on('close', e => {
+    if (flushed || w.webContents.isCrashed()) return;
+    e.preventDefault();
+    flush(w).then(async ok => {
+      if (!ok) {
+        const { response } = await dialog.showMessageBox(w, { type: 'warning', message: 'Your latest changes could not be saved.', detail: 'Check that your disk has free space, then try again.', buttons: ['Keep the app open', 'Close anyway'], defaultId: 0, cancelId: 0 });
+        if (response === 0) { quitting = false; return; }
+      }
+      flushed = true;
+      w.close();
+      if (quitting) app.quit();
+    });
+  });
+  w.on('closed', () => { if (win === w) win = null; });
+  w.webContents.on('context-menu', (_e, p) => {
+    const items: MenuItemConstructorOptions[] = p.misspelledWord ? [
+      ...p.dictionarySuggestions.map(s => ({ label: s, click: () => w.webContents.replaceMisspelling(s) })),
+      { label: 'Add to dictionary', click: () => w.webContents.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' }] : [];
+    if (p.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' });
+    else if (p.selectionText) items.push({ role: 'copy' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: w });
+  });
+}
+let flushId = 0;
+function flush(w: BrowserWindow): Promise<boolean> {
+  return new Promise(done => {
+    const id = ++flushId, finish = (ok: boolean) => { clearTimeout(t); ipcMain.off('flushed', on); done(ok); };
+    const on = (_e: unknown, got: number, ok: boolean) => { if (got === id) finish(ok); };
+    const t = setTimeout(() => finish(false), 8000);
+    ipcMain.on('flushed', on);
+    w.webContents.send('flush', id);
+  });
+}
+
+// ---------- what the window may ask for ----------
+function handle(name: string, f: (...a: any[]) => unknown) {
+  ipcMain.handle(name, (e, ...a) => {
+    if (new URL(e.senderFrame?.url ?? 'about:blank').origin !== ORIGIN && !e.senderFrame?.url.startsWith(ORIGIN + '/')) throw new Error('Not allowed');
+    return f(...a);
+  });
+}
+handle('list', () => library.list());
+handle('create', async () => library.open((await library.add({ blocks: [block('scene')], titlePage: { title: 'Untitled script' } })).id));
+handle('open', (id: string) => library.open(id));
+handle('save', (id: string, state: Uint8Array, i: { title: string; pages: number }) => library.save(id, state, i));
+handle('rename', (id: string, t: string) => library.rename(id, String(t)));
+handle('duplicate', async (id: string) => { await library.duplicate(id); });
+handle('trash', (id: string) => library.setTrashed(id, true));
+handle('restore', (id: string) => library.setTrashed(id, false));
+handle('deleteForever', async (id: string) => {
+  const i = await library.info(id);
+  const { response } = await dialog.showMessageBox(win!, { type: 'warning', message: `Remove “${i.title}” from ${config.name}?`, detail: `It moves to your computer's ${mac ? 'Trash' : 'Recycle Bin'}, along with its backups.`, buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1 });
+  if (response === 0) await shell.trashItem(library.dir(id));
+});
+handle('backups', (id: string) => library.backups(id));
+handle('openBackup', (id: string, d: string) => library.openBackup(id, d));
+handle('getSettings', () => settings);
+handle('setSettings', async (s: Partial<Settings>) => {
+  if (s.theme && ['system', 'light', 'dark'].includes(s.theme)) nativeTheme.themeSource = settings.theme = s.theme;
+  if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
+  await writeSafely(settingsFile(), JSON.stringify(settings, null, 2));
+  return settings;
+});
+handle('importFile', async () => {
+  const r = await dialog.showOpenDialog(win!, { title: 'Import a script', properties: ['openFile'], filters: [{ name: 'Scripts', extensions: ['fountain', 'fdx', 'txt', 'spmd'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const f = r.filePaths[0];
+  if ((await fs.stat(f)).size > 20e6) throw new Error('That file is too big to be a script.');
+  const text = await fs.readFile(f, 'utf8');
+  const s = /\.fdx$/i.test(f) || /^\uFEFF?\s*<\?xml/.test(text) ? parseFdx(text) : parseFountain(text);
+  if (!s.blocks.length) throw new Error('No script text was found in that file.');
+  s.titlePage.title = s.titlePage.title.replace(/\s*\n\s*/g, ' ') || path.basename(f).replace(/\.[^.]+$/, '');
+  return { info: await library.add(s), skipped: s.skipped };
+});
+handle('exportFile', async (s: Script, format: Format) => {
+  const kind = { pdf: 'PDF', fountain: 'Fountain', fdx: 'Final Draft' }[format];
+  if (!kind) throw new Error('Unknown format');
+  const name = (s.titlePage.title || 'Untitled script').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 100) || 'Script';
+  const r = await dialog.showSaveDialog(win!, { title: `Export ${kind}`, defaultPath: path.join(app.getPath('documents'), `${name}.${format}`), filters: [{ name: kind, extensions: [format] }] });
+  if (r.canceled || !r.filePath) return null;
+  let missing: string[] = [];
+  if (format === 'pdf') {
+    const font = async (n: string) => new Uint8Array(await fs.readFile(path.join(ROOT, 'dist', 'renderer', 'fonts', `CourierPrime-${n}.ttf`)));
+    const [regular, bold, italic, boldItalic] = await Promise.all(['Regular', 'Bold', 'Italic', 'BoldItalic'].map(font));
+    const pdf = await toPdf(s, { regular, bold, italic, boldItalic }, config.name);
+    missing = pdf.missing;
+    await writeSafely(r.filePath, pdf.bytes);
+  } else await writeSafely(r.filePath, format === 'fdx' ? toFdx(s) : toFountain(s));
+  return { path: r.filePath, missing };
+});
+
+// ---------- menu ----------
+function buildMenu() {
+  const send = (cmd: string) => () => win?.webContents.send('menu', cmd);
+  const item = (label: string, cmd: string, accelerator?: string): MenuItemConstructorOptions => ({ label, accelerator, click: send(cmd) });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
+    { label: 'File', submenu: [
+      item('New Script', 'new', 'CmdOrCtrl+N'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
+      item('Title Page…', 'titlepage'), item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
+      { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
+    { label: 'Edit', submenu: [
+      item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
+      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Rename Character…', 'rename-character')] },
+    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
+    { role: 'windowMenu' },
+  ]));
+}
