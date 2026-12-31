@@ -1,0 +1,16 @@
+OPENING PAGELAMP FOR THE FIRST TIME
+
+Your Mac will warn you, because this app is not registered with
+Apple (that needs a paid developer account). Only continue if you
+got it from someone you trust. You do this once.
+
+1. Drag Pagelamp onto Applications.
+2. Open Pagelamp from Applications. When the warning appears,
+   click Done (not Move to Trash).
+3. Open System Settings > Privacy & Security and scroll down
+   to Security.
+4. Next to the message about Pagelamp, click Open Anyway, then
+   confirm with your password or Touch ID.
+
+The button only shows for about an hour after step 2. If it is
+missing, repeat step 2.

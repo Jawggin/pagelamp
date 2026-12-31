@@ -9,5 +9,14 @@ module.exports = {
   // "-" signs the app for this computer's checks without a paid developer account.
   mac: { category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false, target: [{ target: 'dmg', arch: ['arm64', 'x64'] }] },
   win: { target: [{ target: 'nsis', arch: ['x64'] }] },
-  nsis: { oneClick: true, perMachine: false },
+  // A normal setup wizard. Scripts live outside the app's folder, and uninstalling leaves them alone.
+  nsis: {
+    oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: name,
+    runAfterFinish: true, deleteAppDataOnUninstall: false, uninstallDisplayName: name, artifactName: '${productName}-Setup.${ext}',
+    installerSidebar: 'assets/build/installerSidebar.bmp', uninstallerSidebar: 'assets/build/installerSidebar.bmp', installerHeader: 'assets/build/installerHeader.bmp',
+  },
+  dmg: {
+    title: `Install ${name}`, background: 'assets/build/background.png', window: { width: 640, height: 420 }, iconSize: 104, iconTextSize: 13,
+    contents: [{ x: 170, y: 170 }, { x: 470, y: 170, type: 'link', path: '/Applications' }, { x: 320, y: 345, type: 'file', path: 'assets/build/Read me first.txt' }],
+  },
 };
