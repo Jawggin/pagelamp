@@ -16,7 +16,10 @@ const who = (p?: Person) => p?.name ?? 'Your co-writer';
 
 export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: () => Me, changes: Changes, jump: (line: number) => void) {
   const layer = h('div', { class: 'layer' }); sheet.append(layer);
-  const bar = h('div', { class: 'changes', hidden: true, role: 'status' });
+  // Built once and only relabelled: a button that is replaced mid-press never gets its click.
+  const go = (d: number) => { if (!places.length) return; step = (step + d + places.length) % places.length; jump(places[step]); };
+  const barText = h('span', { role: 'status' });
+  const bar = h('div', { class: 'changes', hidden: true }, barText, btn(icon('up'), 'Previous change', () => go(step < 0 ? 0 : -1), { class: 'quiet' }), btn(icon('down'), 'Next change', () => go(1), { class: 'quiet' }), btn('Got it', '', () => { changes.clear(); step = -1; draw(); view.focus(); }));
   const text = h('textarea', { rows: 3, placeholder: 'Write a note about this line', 'aria-label': 'Note', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add(); } if (e.key === 'Escape') view.focus(); } });
   const to = h('select', { 'aria-label': 'Who is it for?' }), on = h('div', { class: 'quote' }), list = h('div', { class: 'note-list' });
   const panel = h('aside', { class: 'notes', hidden: true, 'aria-label': 'Notes' }, h('h2', {}, 'Notes'), h('div', { class: 'compose' }, on, text, h('div', { class: 'row' }, to, h('button', { type: 'button', class: 'primary', onclick: () => add() }, 'Add note'))), list);
@@ -35,7 +38,7 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
       h('p', {}, n.text), h('div', { class: 'note-foot' }, h('span', {}, `From ${name(n.by, all)}${n.to ? `, for ${name(n.to, all)}` : ''}`), h('span', { class: 'fill' }),
         h('button', { type: 'button', class: 'quiet', onclick: () => editNote(doc, n.id, { done: !n.done }) }, n.done ? 'Reopen' : 'Done'), n.done && h('button', { type: 'button', class: 'quiet danger', onclick: () => deleteNote(doc, n.id) }, 'Delete')));
   }
-  let drawn = '';
+  let drawn = '', pinned = '';
   function draw() {
     if (view.isDestroyed || doc.getXmlFragment(FRAGMENT).length !== view.state.doc.childCount) return;
     const all = listPeople(doc), notes = listNotes(doc), open = notes.filter(n => !n.done), done = notes.filter(n => n.done), { changed, removed } = changes.find();
@@ -54,13 +57,12 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
       const p = posOf(view.state.doc, r.line) + 1 + Math.min(r.at, view.state.doc.child(r.line).content.size), c = view.coordsAtPos(p);
       pins.push(h('span', { class: 'removed', style: `top:${c.top - box.top}px;left:${c.left - box.left}px;--who:${partner?.color ?? '#c2410c'}`, title: `${who(partner)} removed: ${r.text.slice(0, 300)}` }));
     });
-    layer.replaceChildren(...pins);
+    const look = pins.map(x => x.outerHTML).join(); if (look !== pinned) { pinned = look; layer.replaceChildren(...pins); }
     // bar
     places = [...new Set([...changed, ...removed].map(c => c.line))].sort((a, b) => a - b);
     bar.hidden = !places.length;
     const names = [...new Set([...changed.map(c => who(c.by)), ...removed.map(() => who(partner))])].join(' and ');
-    const go = (d: number) => { step = (step + d + places.length) % places.length; jump(places[step]); };
-    bar.replaceChildren(h('span', {}, `${names} changed ${plural(places.length, 'line')} while you were apart`), btn(icon('up'), 'Previous change', () => go(step < 0 ? 0 : -1), { class: 'quiet' }), btn(icon('down'), 'Next change', () => go(1), { class: 'quiet' }), btn('Got it', '', () => { changes.clear(); step = -1; refresh(); view.focus(); }));
+    const said = `${names} changed ${plural(places.length, 'line')} while you were apart`; if (barText.textContent !== said) barText.textContent = said;
     // panel
     button.textContent = open.length ? `Notes (${open.length})` : 'Notes';
     if (panel.hidden) return;
@@ -75,6 +77,8 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
   function line() { on.textContent = `On: ${current(view.state).text.slice(0, 60) || 'this empty line'}`; }
   /** Soon, but not on every keystroke. */
   function refresh() { clearTimeout(timer); timer = window.setTimeout(draw, 60); }
-  doc.on('afterTransaction', refresh); refresh();
-  return { panel, bar, button, toggle, refresh, line: () => { if (!panel.hidden) line(); }, stop: () => { clearTimeout(timer); doc.off('afterTransaction', refresh); changes.stop(); } };
+  // Drawing highlights also ends in an (empty) transaction. Reacting to those would redraw forever.
+  const onEdit = (tr: Y.Transaction) => { if (tr.changed.size) refresh(); };
+  doc.on('afterTransaction', onEdit); refresh();
+  return { panel, bar, button, toggle, refresh, line: () => { if (!panel.hidden) line(); }, stop: () => { clearTimeout(timer); doc.off('afterTransaction', onEdit); changes.stop(); } };
 }

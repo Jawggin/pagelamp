@@ -229,7 +229,9 @@ const scenarios = {
     await b.app.close(); await until(async () => (await link(a)).includes('Waiting'), 'waiting'); await click(a, 0); await a.press(END, 'Enter'); await a.type('While Ben was away.');
     const b2 = await launch(path.join(dir, 'b'), relay.url); await b2.p.click('.card-open'); await b2.p.waitForSelector('.script'); await same(a, b2, 'reconnect');
     await until(async () => (await b2.p.locator('.changed').allTextContents()).join('') === 'While Ben was away.', 'highlight'); assert.match(await b2.p.textContent('.changes'), /Ana changed 1 line/); assert.match(await b2.p.locator('.changed').first().getAttribute('title'), /Ana/); await b2.shot('changed');
-    await b2.p.click('text=Got it'); await until(async () => (await b2.p.locator('.changed').count()) === 0, 'cleared');
+    await b2.p.evaluate(() => { window.redraws = 0; new MutationObserver(m => { window.redraws += m.length; }).observe(document.querySelector('.stage'), { childList: true, subtree: true }); }); await b2.p.waitForTimeout(700); assert((await b2.p.evaluate(() => window.redraws)) < 4, 'the page redraws itself while idle');
+    await click(a, 0); await a.press(END); await Promise.all([a.type(' and more and more and more'), b2.p.click('.changes [aria-label="Next change"]', { delay: 150 }).then(() => b2.p.click('text=Got it', { delay: 150 }))]); // at human speed, while Ana types
+    await until(async () => (await b2.p.locator('.changed').count()) === 0, 'cleared');
     await finish(relay, a, b2);
   },
 

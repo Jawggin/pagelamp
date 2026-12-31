@@ -10,7 +10,7 @@ import { h, nav } from './ui';
 
 export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { on: () => boolean; muted: (kind: string) => boolean; mute: (kind: string) => void; dismissed: Set<string>; dismiss: (key: string) => void; allOff: () => void }) {
   const layer = h('div', { class: 'layer' }); sheet.append(layer);
-  let timer = 0, card: HTMLElement | null = null;
+  let drawn = '', timer = 0, card: HTMLElement | null = null;
   const close = () => { card?.remove(); card = null; };
   const away = (e: Event) => { if (card && !card.contains(e.target as Node) && !(e.target as Element).closest?.('.hint')) close(); };
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && card) { close(); view.focus(); } };
@@ -26,13 +26,14 @@ export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { 
   }
   function draw() {
     if (view.isDestroyed) return;
-    if (!o.on() || doc.getXmlFragment(FRAGMENT).length !== view.state.doc.childCount) { layer.replaceChildren(); close(); return; }
+    if (!o.on() || doc.getXmlFragment(FRAGMENT).length !== view.state.doc.childCount) { layer.replaceChildren(); drawn = ''; close(); return; }
     const top = sheet.getBoundingClientRect().top, here = current(view.state).index, used = new Map<number, number>();
-    layer.replaceChildren(...findHints(docBlocks(view.state.doc)).filter(x => x.line !== here && !o.muted(x.kind) && !o.dismissed.has(keyOf(x))).map(x => {
+    const dots = findHints(docBlocks(view.state.doc)).filter(x => x.line !== here && !o.muted(x.kind) && !o.dismissed.has(keyOf(x))).map(x => {
       const y = (view.nodeDOM(posOf(view.state.doc, x.line)) as HTMLElement).getBoundingClientRect().top - top, n = used.get(x.line) ?? 0; used.set(x.line, n + 1);
       const dot = h('button', { type: 'button', class: 'hint', 'data-hint': x.kind, style: `top:${y - 2}px;left:${104 - n * 24}px`, 'aria-label': `Suggestion: ${x.text}`, onmousedown: (e: Event) => e.preventDefault(), onclick: () => show(dot, x) }, '?');
       return dot;
-    }));
+    });
+    const look = dots.map(x => x.outerHTML).join(); if (look !== drawn) { drawn = look; layer.replaceChildren(...dots); } // leave them alone mid-click
   }
   const refresh = () => { clearTimeout(timer); timer = window.setTimeout(draw, 250); };
   refresh();
