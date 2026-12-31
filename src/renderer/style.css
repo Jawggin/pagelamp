@@ -92,6 +92,7 @@ footer { display: flex; height: 28px; align-items: center; padding: 0 14px; back
 :is(.script, .sample-text) p[data-el=paren] { margin: 0 0 0 144px; width: 240px; }
 :is(.script, .sample-text) p[data-el=dialogue] { margin: 0 0 0 96px; width: 336px; }
 :is(.script, .sample-text) p[data-el=transition] { margin-left: 288px; width: 288px; text-align: right; text-transform: uppercase; }
+:is(.script, .sample-text) p.opens-left { margin-left: 0; text-align: left; }
 :is(.script, .sample-text) p.page-top { margin-top: 0; }
 :is(.script, .sample-text) strong { font-weight: 700; } :is(.script, .sample-text) em { font-style: italic; }
 .ghost::before, .ghost-after::after { content: attr(data-ghost); color: var(--ghost); white-space: pre; text-transform: none; pointer-events: none; }
@@ -148,7 +149,7 @@ dialog h2 { margin: 0 0 14px; font-size: 16px; } dialog form { display: grid; ga
 .tip, .hint-card { position: fixed; z-index: 45; background: light-dark(#2b2a28, #e9e7e2); color: light-dark(#fff, #1d1c1a); border-radius: 7px; padding: 6px 10px; font-size: 12px; max-width: 460px; }
 .tip button { border: 0; background: none !important; color: inherit; text-decoration: underline; padding: 0; margin-left: 10px; }
 .hint { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1.5px solid light-dark(#b98a1f, #d9b45a); color: light-dark(#8a6410, #e6c677); background: var(--page); font-size: 11px; font-weight: 700; }
-.hint-card { background: var(--chrome); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 10px; padding: 12px; width: 380px; font-size: 13px; } .hint-card p { margin: 0 0 10px; }
+.hint-card { background: var(--chrome); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 10px; padding: 12px; width: 380px; font-size: 13px; } .hint-card p { margin: 0 0 10px; } .hint-card .row { flex-wrap: wrap; gap: 4px; }
 .soft { color: var(--soft); } .hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .learn { height: 100%; display: flex; border-top: 1px solid var(--line); }
 .lessons { width: 260px; flex: none; overflow: auto; background: var(--chrome); border-right: 1px solid var(--line); padding: 14px 10px 30px; } .practicing .lessons { display: none; }

@@ -24,6 +24,7 @@ describe('page breaks', () => {
     expect(layout([action(54)]).count).toBe(1);
     expect(layout([action(55)]).count).toBe(2);
   });
+  it('puts FADE IN on the left and the rest on the right', () => { const l = layout([block('transition', 'fade in:'), block('transition', 'FADE OUT.'), block('transition', 'CUT TO:')]).pages[0].lines; expect(l.map(x => x.col)).toEqual([0, 51, 53]); });
   it('never strands a scene heading', () => {
     for (let n = 45; n <= 54; n++) {
       const l = layout([action(n), block('scene', 'INT. HALL - DAY'), action(6)]);

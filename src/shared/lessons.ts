@@ -3,7 +3,7 @@ import { Block, block, isBlank, parseCue, parseHeading, textOf } from './script'
 import { parseFountain } from './fountain';
 import { LONG, findHints, rows } from './hints';
 
-export const SECTIONS = ['Format basics', 'Writing scenes', 'Dialogue', 'Structure', 'Common mistakes', 'Co-writing'] as const;
+export const SECTIONS = ['Format basics', 'Writing scenes', 'Dialogue', 'Structure', 'Common mistakes', 'Professional touches', 'Co-writing'] as const;
 export interface Check { label: string; ok: (b: Block[]) => boolean }
 export interface Lesson {
   id: string; section: (typeof SECTIONS)[number]; title: string; text: string[];
@@ -37,6 +37,11 @@ const cut: Check = { label: 'A transition on its own line', ok: b => of(b, 'tran
 const caps: Check = { label: 'A new name in CAPITALS in an action line', ok: b => of(b, 'action').some(x => /\p{Lu}{2,}/u.test(textOf(x))) };
 const noBrackets: Check = { label: 'No bracketed comments left in the script', ok: b => real(b).length > 0 && !real(b).some(x => /[[\]]|\?\?/.test(textOf(x))) };
 
+const actionHas = (label: string, re: RegExp): Check => ({ label, ok: b => of(b, 'action').some(x => re.test(textOf(x))) });
+const opens: Check = { label: 'FADE IN: is the very first line', ok: b => real(b)[0]?.el === 'transition' && /^FADE IN:/i.test(textOf(real(b)[0]).trim()) };
+const closes: Check = { label: 'It ends on FADE OUT.', ok: b => { const l = real(b).at(-1); return l?.el === 'transition' && /^FADE OUT\.?$/i.test(textOf(l).trim()); } };
+const contd: Check = { label: "The second name is marked (CONT'D)", ok: b => /\(\s*cont['’]?d\s*\)/i.test(textOf(spoken(b)[1] ?? block('action'))) };
+
 export const LESSONS: Lesson[] = [
   // ---------- Format basics ----------
   { id: 'scene-headings', section: 'Format basics', title: 'Scene headings',
@@ -69,6 +74,11 @@ export const LESSONS: Lesson[] = [
     bad: 'INT. CAR - DAY\n\nLena grips the wheel.\n\nLENA\nI am a very calm driver.\n\n!Then we cut to a ditch.', good: 'INT. CAR - DAY\n\nLena grips the wheel.\n\nLENA\nI am a very calm driver.\n\nSMASH CUT TO:\n\nEXT. DITCH - DAY\n\nThe car, upside down.',
     why: 'The hard cut lands the joke, and the new heading tells us where we are.',
     task: 'Write two scenes with a transition between them.', checks: [headings(2), cut] },
+  { id: 'open-and-close', section: 'Format basics', title: 'Fade in, fade out',
+    text: ['Many scripts open with FADE IN: at the left edge, before the first scene heading. The last line is often FADE OUT. on the right.', 'Both are a tradition more than a requirement. Plenty of scripts simply start on the first heading.'],
+    bad: '!The movie begins and we slowly see a harbour in the morning.\n\nBoats knock together.', good: 'FADE IN:\n\nEXT. HARBOUR - MORNING\n\nBoats knock together.\n\nFADE OUT.',
+    why: 'Two familiar signposts, and the heading does the describing.',
+    task: 'Open with FADE IN, write one tiny scene, and end on FADE OUT. Typing “fade in” and pressing Enter works.', checks: [opens, heading, action, closes] },
   // ---------- Writing scenes ----------
   { id: 'start-late', section: 'Writing scenes', title: 'Start late, leave early',
     text: ['Scenes often get stronger when they begin after the hellos and end before the goodbyes.', 'One way to try it: write the whole scene, then see how much of the top and bottom you can cut before it stops making sense.'],
@@ -139,6 +149,47 @@ export const LESSONS: Lesson[] = [
     bad: 'INT. LIFT - DAY\n\nIVY\n(nervously)\nIs it stuck?\n\nREG\n(calmly)\nIt’s resting.\n\nIVY\n(angrily)\nLifts don’t rest!', good: 'INT. LIFT - DAY\n\nIVY\nIs it stuck?\n\nREG\nIt’s resting.\n\nIVY\nLifts don’t rest!',
     why: 'The words were already nervous, calm and angry.',
     task: 'Trim these down to one parenthetical or none. Clear one out, then Backspace removes the line.', fix: true, checks: [speaks(3), fewAsides] },
+  // ---------- Professional touches ----------
+  { id: 'strong-verbs', section: 'Professional touches', title: 'Strong, simple verbs',
+    text: ['Script guides agree on this one: “walks” is quicker than “is walking”, and it feels like it is happening now.', 'Then see if a more exact verb can do the work of two words. “Walks slowly” might be “shuffles”, “creeps” or “drifts”, and each one is a different person.'],
+    bad: 'INT. WARD - NIGHT\n\nA nurse is walking slowly down the corridor. She is carrying a lamp.', good: 'INT. WARD - NIGHT\n\nA nurse creeps down the corridor.\n\nHer lamp shakes.',
+    why: 'Fewer words, and now we wonder what she is afraid of.',
+    task: 'Write two action lines for someone in a hurry, with a plain verb in each.', checks: [heading, actions(2), short] },
+  { id: 'capitals', section: 'Professional touches', title: 'When to use capitals',
+    text: ['Besides new characters, writers often put an important sound or object in capitals. It helps the people who have to find that object or make that sound.', 'It is a matter of style. If everything is in capitals, nothing stands out, so many writers keep it to one or two a page.'],
+    bad: 'INT. HALLWAY - NIGHT\n\n!The PHONE RINGS on the TABLE by the LAMP. Ida WALKS to the DOOR.', good: 'INT. HALLWAY - NIGHT\n\nThe phone RINGS on the table. Beside it, a train TICKET with her name on it.',
+    why: 'The sound and the ticket jump out, because nothing else does.',
+    task: 'Write a short scene with one sound or object that matters, in capitals.', checks: [heading, caps] },
+  { id: 'still-talking', section: 'Professional touches', title: 'Still the same person talking',
+    text: ['When someone speaks, does something, then speaks again, many writers add (CONT’D) after the second name. It is short for “continued”.', 'It tells the reader they have not missed anyone. When a speech runs over a page, the app adds this for you.'],
+    bad: 'INT. GARAGE - DAY\n\nMO\nIt just needs a push.\n\nThe bumper falls off.\n\nMO\nA gentle push.', good: "INT. GARAGE - DAY\n\nMO\nIt just needs a push.\n\nThe bumper falls off.\n\nMO (CONT'D)\nA gentle push.",
+    why: 'At a glance, it is still Mo, digging deeper.',
+    task: 'Click the end of the second MO and add (CONT’D).', fix: true, checks: [speaks(2), contd] },
+  { id: 'phone-calls', section: 'Professional touches', title: 'Phone calls',
+    text: ['If we stay with one person, mark the voice on the line (V.O.), because they are somewhere else.', 'To show both ends, set up each place with its own heading, then write INTERCUT once. After that you can write the talk normally. Guides suggest picking one way for each call.'],
+    bad: 'INT. KITCHEN - NIGHT\n\nOLA\nHello?\n\nINT. BUNGALOW - NIGHT\n\nNAN\nIs the oven off?\n\nINT. KITCHEN - NIGHT\n\nOLA\nIt is now.', good: 'INT. KITCHEN - NIGHT\n\nOla answers the phone.\n\nNAN (V.O.)\nIs the oven off?\n\nSmoke curls past Ola’s ear.\n\nOLA\nIt is now.',
+    why: 'One heading instead of three, and we get to watch Ola while Nan talks.',
+    task: 'Write a short call where we stay with one person. The V.O. button appears when you are on a name.', checks: [heading, ext('V.O.'), speaks(2)] },
+  { id: 'words-on-screen', section: 'Professional touches', title: 'Texts and signs',
+    text: ['A simple way to show a text message or a sign is in the action, with the exact words in quote marks.', 'Guides differ here. Some writers lay texts out like dialogue. Most agree on the main thing: choose one way and use it all through the script.'],
+    bad: 'INT. BUS - DAY\n\nHer phone gets a message from her brother and it says that he is not coming.', good: 'INT. BUS - DAY\n\nHer phone BUZZES. A text from her brother:\n\n“Not coming. Sorry x”',
+    why: 'We read the exact words when she does, and the kiss at the end hurts.',
+    task: 'Have someone get a message. Put its exact words in quote marks in an action line.', checks: [heading, actionHas('An action line with words in quote marks', /[“"][^”"]+[”"]/)] },
+  { id: 'montage', section: 'Professional touches', title: 'Montages',
+    text: ['A montage is a run of quick pictures that shows time passing or a skill growing. A common way to write one is the word MONTAGE, a colon, and a short title.', 'Then give each picture its own short line, and say when it ends. A montage works best when something is different by the last picture.'],
+    bad: 'INT. RINK - DAY\n\nThere is a montage where Bo learns to skate and he gets better.', good: 'INT. RINK - DAY\n\n!MONTAGE: BO LEARNS TO SKATE\n\n-- Bo clings to the wall.\n\n-- Bo clings to a small child.\n\n-- The small child clings to Bo.\n\n!END MONTAGE',
+    why: 'Three pictures tell the whole story, and the last one flips the second.',
+    task: 'Write a montage with a title and three short pictures, then end it.', checks: [actionHas('A line that starts with MONTAGE', /^MONTAGE\b/i), actionHas('A line that says END MONTAGE', /^END (OF )?MONTAGE\b/i), actions(5)] },
+  { id: 'flashbacks', section: 'Professional touches', title: 'Flashbacks',
+    text: ['When a story jumps back in time, tell the reader clearly on the way in and on the way out. FLASHBACK: and END FLASHBACK are the usual signs.', 'In between, write normal scenes. If we could follow the story without the flashback, it might be stronger left out.'],
+    bad: 'INT. ATTIC - NIGHT\n\nRuth opens a music box and remembers being a little girl in the same attic.', good: 'INT. ATTIC - NIGHT\n\nRuth opens a music box.\n\n!FLASHBACK:\n\nINT. ATTIC - DAY\n\nA small girl winds the same box and hides it.\n\n!END FLASHBACK\n\nINT. ATTIC - NIGHT\n\nRuth reaches into the same hiding place.',
+    why: 'We know exactly when we are, and the past changes what she does now.',
+    task: 'Go back in time for one short scene, then come back.', checks: [actionHas('A line that starts with FLASHBACK', /^FLASHBACK\b/i), actionHas('A line that says END FLASHBACK', /^END (OF )?FLASHBACK\b/i), headings(2)] },
+  { id: 'before-you-send', section: 'Professional touches', title: 'Before you send it',
+    text: ['Listen to it first. Read aloud, the speaker button at the top, catches missing words and stiff lines that your eyes skip.', 'Then check the title page has your name and a way to reach you, unless it is a contest that asks you to leave them off. Scene numbers are usually added later, when a film is being planned.'],
+    bad: 'INT. CAFE - DAY\n\nMia sit down and look for for her bag.\n\nMIA\nWheres my bag.', good: 'INT. CAFE - DAY\n\nMia sits down and reaches for her bag.\n\nMIA\nWhere’s my bag?',
+    why: 'Small slips are easy to fix, and they are often the first thing a stranger notices.',
+    task: 'Write a few lines, then read them out loud before you call it done.', checks: [heading, action, speaks(1)] },
   // ---------- Co-writing ----------
   { id: 'share-the-work', section: 'Co-writing', title: 'Share out the scenes',
     text: ['You can both type in the same script at once. It is often calmer to take different scenes and swap when you are done.', 'Adding all the headings first, with one line about each, gives you both the same map. When you write apart, your copies join up the next time you are both online with the script open.'],

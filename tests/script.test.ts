@@ -4,6 +4,7 @@ import { block, convertPlain, formatCue, formatHeading, parseCue, parseHeading, 
 describe('scene headings', () => {
   it.each([
     ['int. kitchen night', 'INT. KITCHEN - NIGHT'], ['INT KITCHEN', 'INT. KITCHEN'], ['ext. beach, day', 'EXT. BEACH - DAY'], ['int./ext. car - moving - night', 'INT./EXT. CAR - MOVING - NIGHT'],
+    ['int. studio - day 2', 'INT. STUDIO - DAY 2'], ['int. studio night 12', 'INT. STUDIO - NIGHT 12'], ['int. attic - day (flashback)', 'INT. ATTIC - DAY (FLASHBACK)'], ['int. room 2', 'INT. ROOM 2'],
     ['int. house - kitchen', 'INT. HOUSE - KITCHEN'], ['int. drive-in moments later', 'INT. DRIVE-IN - MOMENTS LATER'], ['INT. KITCHEN - NIGHT', 'INT. KITCHEN - NIGHT'], ['i/e car day', 'INT./EXT. CAR - DAY'], ['ext. sunday market', 'EXT. SUNDAY MARKET'],
   ])('%s', (a, b) => expect(tidyHeading(a)).toBe(b));
   it('splits and joins', () => {

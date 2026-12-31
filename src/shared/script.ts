@@ -12,7 +12,10 @@ export const NEXT: Record<El, El> = {
   scene: 'action', action: 'action', character: 'dialogue', dialogue: 'character', paren: 'dialogue', transition: 'scene',
 };
 export const TIMES = ['DAY', 'NIGHT', 'MORNING', 'EVENING', 'CONTINUOUS', 'LATER'];
-export const TRANSITIONS = ['CUT TO:', 'SMASH CUT TO:', 'DISSOLVE TO:', 'FADE OUT.'];
+export const TRANSITIONS = ['FADE IN:', 'CUT TO:', 'SMASH CUT TO:', 'DISSOLVE TO:', 'FADE OUT.'];
+
+/** FADE IN opens a script from the left edge. Every other transition sits on the right. */
+export const opensLeft = (el: El, t: string) => el === 'transition' && /^\s*fade in\b/i.test(t);
 
 export const block = (el: El, t = ''): Block => ({ el, runs: t ? [{ t }] : [] });
 export const textOf = (b: Block) => b.runs.map(r => r.t).join('');
@@ -32,8 +35,10 @@ const PREFIX = /^(int\.?\s*\/\s*ext|ext\.?\s*\/\s*int|i\s*\/\s*e|int|ext)(?:\.\s
 const TIME_WORDS =
   'moments later|later that (?:day|night|morning|evening)|the next (?:day|morning|night)|next (?:day|morning)|early morning|late (?:night|afternoon)|same time|' +
   'day|night|morning|evening|afternoon|continuous|later|dawn|dusk|noon|midnight|sunset|sunrise|magic hour';
-const TIME_TAIL = new RegExp(`^(.*?)(?:^|\\s+[-–—]+\\s*|\\s*[-–—]+\\s+)(${TIME_WORDS}|same)$`, 'i');
-const TIME_LOOSE = new RegExp(`^(.+?)[\\s,–—-]+(${TIME_WORDS})$`, 'i');
+// Also "DAY 2" and "NIGHT (FLASHBACK)"
+const TIME = `(?:${TIME_WORDS}|present day|same)(?:\\s+\\d{1,3})?(?:\\s*\\([^)]*\\))?`;
+const TIME_TAIL = new RegExp(`^(.*?)(?:^|\\s+[-–—]+\\s*|\\s*[-–—]+\\s+)(${TIME})$`, 'i');
+const TIME_LOOSE = new RegExp(`^(.+?)[\\s,–—-]+((?:${TIME_WORDS})(?:\\s+\\d{1,3})?)$`, 'i');
 
 export const looksLikeHeading = (t: string) => /^(int|ext|int\.?\s*\/\s*ext|ext\.?\s*\/\s*int|i\s*\/\s*e|est)[. ]/i.test(t.trim());
 
@@ -46,7 +51,7 @@ export function parseHeading(text: string): Heading {
     rest = rest.slice(m[0].length).trim();
   }
   const dashed = /^[-–—]\s*(.+)$/.exec(rest);
-  if (dashed && new RegExp(`^(${TIME_WORDS}|same)$`, 'i').test(dashed[1])) return { place, location: '', time: upper(dashed[1]) };
+  if (dashed && new RegExp(`^${TIME}$`, 'i').test(dashed[1])) return { place, location: '', time: upper(dashed[1]) };
   const t = /[-–—]/.test(rest) ? TIME_TAIL.exec(rest) : null;
   if (t) return { place, location: t[1].trim(), time: upper(t[2]) };
   return { place, location: rest.replace(/\s+[-–—]$/, ''), time: '' };

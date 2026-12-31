@@ -113,8 +113,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   // ---------- writing together ----------
   extras = together(view, doc, mount, me, changes, i => jump(i));
   const dismissed = new Set(opened.info.dismissed ?? []);
-  const setHints = async (on: boolean) => { settings.hints = on; hints?.refresh(); await attempt(() => api.setSettings({ hints: on })); toast(on ? 'Hints are on.' : 'Hints are off. Turn them back on under ⋯.'); };
-  if (!practice) hints = hintDots(view, doc, mount, { on: () => settings.hints, dismissed, dismiss: k => { dismissed.add(k); attempt(() => api.setDismissed(id, [...dismissed])); }, allOff: () => setHints(false) });
+  const setHints = async (on: boolean) => { settings.hints = on; if (on) settings.muted = []; hints?.refresh(); await attempt(() => api.setSettings({ hints: on, muted: settings.muted })); toast(on ? 'Hints are on.' : 'Hints are off. Turn them back on under ⋯.'); };
+  if (!practice) hints = hintDots(view, doc, mount, { on: () => settings.hints, muted: k => settings.muted.includes(k), mute: k => { settings.muted = [...settings.muted, k]; attempt(() => api.setSettings({ muted: settings.muted })); toast('You will not see that kind again. Turning hints off and on under ⋯ brings them all back.'); }, dismissed, dismiss: k => { dismissed.add(k); attempt(() => api.setDismissed(id, [...dismissed])); }, allOff: () => setHints(false) });
   const shareButton = h('button', { type: 'button', class: 'share-button', onmousedown: (e: Event) => e.preventDefault(), onclick: () => share() }, 'Share');
   let wasWith = '';
   const showLink = () => {
@@ -177,8 +177,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     view.focus();
   } });
   const ext = ([['V.O.', 'Voice over: we hear them, but they are not in the scene'], ['O.S.', 'Off screen: they are nearby, but we cannot see them']] as const).map(([x, t]) => btn(x, t, () => { cmd.step(view.state); cmd.toggleExtension(view, x); view.focus(); }, { class: 'seg', 'aria-label': x, 'data-lesson': 'voices' }));
-  const CUTS: Record<string, string> = { 'CUT TO:': 'An ordinary cut to the next scene', 'SMASH CUT TO:': 'A sudden, jarring cut, often for shock or a joke', 'DISSOLVE TO:': 'One picture melts into the next, often to show time passing', 'FADE OUT.': 'The picture goes to black, usually at the end' };
-  const cuts = TRANSITIONS.map(t => btn(t.replace(/[:.]$/, ''), CUTS[t], () => { const c = cmd.current(view.state); cmd.step(view.state); cmd.setLineText(view, c.index, t); endOfLine(); }, { class: 'seg', 'data-cut': t, 'data-lesson': 'transitions' }));
+  const CUTS: Record<string, string> = { 'FADE IN:': 'The picture appears from black, usually the very first thing in a script', 'CUT TO:': 'An ordinary cut to the next scene', 'SMASH CUT TO:': 'A sudden, jarring cut, often for shock or a joke', 'DISSOLVE TO:': 'One picture melts into the next, often to show time passing', 'FADE OUT.': 'The picture goes to black, usually at the end' };
+  const cuts = TRANSITIONS.map(t => btn(t.replace(/[:.]$/, ''), CUTS[t], () => { const c = cmd.current(view.state); cmd.step(view.state); cmd.setLineText(view, c.index, t); endOfLine(); }, { class: 'seg', 'data-cut': t, 'data-lesson': t.startsWith('FADE') ? 'open-and-close' : 'transitions' }));
   const groups: Partial<Record<El, HTMLElement>> = {
     scene: h('div', { class: 'context' }, h('div', { class: 'segs' }, places), locationBox, locationList, timeBox),
     character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => renameCharacter(), { class: 'quiet', 'data-lesson': 'same-names' })),

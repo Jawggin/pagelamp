@@ -8,7 +8,7 @@ import { current, posOf } from './commands';
 import { docBlocks } from './schema';
 import { h, nav } from './ui';
 
-export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { on: () => boolean; dismissed: Set<string>; dismiss: (key: string) => void; allOff: () => void }) {
+export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { on: () => boolean; muted: (kind: string) => boolean; mute: (kind: string) => void; dismissed: Set<string>; dismiss: (key: string) => void; allOff: () => void }) {
   const layer = h('div', { class: 'layer' }); sheet.append(layer);
   let timer = 0, card: HTMLElement | null = null;
   const close = () => { card?.remove(); card = null; };
@@ -20,7 +20,7 @@ export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { 
   function show(dot: HTMLElement, x: Hint) {
     close();
     card = h('div', { class: 'hint-card', role: 'dialog', 'aria-label': 'Suggestion' }, h('p', {}, x.text), h('div', { class: 'row' },
-      h('button', { type: 'button', onclick: () => { o.dismiss(keyOf(x)); close(); draw(); view.focus(); } }, 'Dismiss'), h('button', { type: 'button', class: 'quiet', onclick: () => { close(); nav.lesson(x.lesson); } }, 'See the lesson'), h('button', { type: 'button', class: 'quiet soft', onclick: () => { close(); o.allOff(); view.focus(); } }, 'Turn off all hints')));
+      h('button', { type: 'button', onclick: () => { o.dismiss(keyOf(x)); close(); draw(); view.focus(); } }, 'Dismiss'), h('button', { type: 'button', class: 'quiet', onclick: () => { close(); nav.lesson(x.lesson); } }, 'See the lesson'), h('button', { type: 'button', class: 'quiet soft', onclick: () => { close(); o.allOff(); view.focus(); } }, 'Turn off all hints'), h('button', { type: 'button', class: 'quiet soft', onclick: () => { close(); o.mute(x.kind); draw(); view.focus(); } }, 'Hide this kind')));
     document.body.append(card);
     const r = dot.getBoundingClientRect(); card.style.left = `${Math.max(8, Math.min(r.left, innerWidth - card.offsetWidth - 8))}px`; card.style.top = `${r.bottom + 6 + card.offsetHeight > innerHeight ? r.top - card.offsetHeight - 6 : r.bottom + 6}px`;
   }
@@ -28,7 +28,7 @@ export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { 
     if (view.isDestroyed) return;
     if (!o.on() || doc.getXmlFragment(FRAGMENT).length !== view.state.doc.childCount) { layer.replaceChildren(); close(); return; }
     const top = sheet.getBoundingClientRect().top, here = current(view.state).index, used = new Map<number, number>();
-    layer.replaceChildren(...findHints(docBlocks(view.state.doc)).filter(x => x.line !== here && !o.dismissed.has(keyOf(x))).map(x => {
+    layer.replaceChildren(...findHints(docBlocks(view.state.doc)).filter(x => x.line !== here && !o.muted(x.kind) && !o.dismissed.has(keyOf(x))).map(x => {
       const y = (view.nodeDOM(posOf(view.state.doc, x.line)) as HTMLElement).getBoundingClientRect().top - top, n = used.get(x.line) ?? 0; used.set(x.line, n + 1);
       const dot = h('button', { type: 'button', class: 'hint', 'data-hint': x.kind, style: `top:${y - 2}px;left:${104 - n * 24}px`, 'aria-label': `Suggestion: ${x.text}`, onmousedown: (e: Event) => e.preventDefault(), onclick: () => show(dot, x) }, '?');
       return dot;

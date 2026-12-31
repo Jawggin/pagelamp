@@ -34,6 +34,12 @@ describe('hints', () => {
     expect(kinds(['action', Array(5).fill('y'.repeat(59)).join(' ')])).toEqual(['0:long-action']);
     expect(kinds(['character', 'JAKE'], ['action', 'Hi'], ['dialogue', 'Who?'], ['character', 'JAKE'], ['paren', '(x)'], ['dialogue', 'Ok'])).toEqual(['0:silent-name', '2:no-name']);
   });
+  it('offer style tips without shouting', () => {
+    expect(kinds(['action', 'Bo is sitting on a wall.'], ['action', 'She stops where she is standing.'], ['action', 'There is nothing here.'], ['action', 'Rain. The dogs are still barking.'])).toEqual(['0:slow-verb', '3:slow-verb']);
+    expect(kinds(['action', 'We pan across the room.'], ['action', 'She takes the pan to the sink.'], ['action', 'A close-up of a key.'], ['action', 'He downs a shot of whiskey.'], ['dialogue', 'Look at the camera.'])).toEqual(['0:camera', '2:camera', '4:no-name']);
+    expect(kinds(['character', 'JO'], ['dialogue', 'word '.repeat(90)])).toEqual(['1:long-speech']);
+    for (const h of findHints([block('action', 'Bo is sitting. The camera pans to him.')])) { expect(h.text).toMatch(/might|usually|can/); expect(LESSONS.some(l => l.id === h.lesson)).toBe(true); }
+  });
   it('are worded as suggestions', () => { for (const h of findHints([block('scene', 'KITCHEN'), block('character', 'A'), block('action', 'y '.repeat(300)), block('dialogue', 'z')])) expect(h.text).not.toMatch(/must|wrong|error|never/i); });
   it('point at real lessons', () => { for (const h of findHints([block('scene', 'KITCHEN'), block('character', 'A'), block('action', 'y '.repeat(300)), block('dialogue', 'z'), block('paren', `(${'long '.repeat(30)})`)])) expect(LESSONS.some(l => l.id === h.lesson)).toBe(true); });
   it('leave the script alone', () => { const b = [block('scene', 'KITCHEN')], was = JSON.stringify(b); findHints(b); expect(JSON.stringify(b)).toBe(was); expect(textOf(b[0])).toBe('KITCHEN'); });

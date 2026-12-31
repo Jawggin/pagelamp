@@ -1,7 +1,7 @@
 // The one source of truth for pages. The editor draws its page breaks from this,
 // and the PDF prints it line by line, so the two always agree.
 import breaks from './breaks.json';
-import { Block, El, Run, contdCue, isCaps, upper } from './script';
+import { Block, El, Run, contdCue, isCaps, opensLeft, upper } from './script';
 
 export const ROWS = 54;            // 9 inches of 12pt lines
 export const COLS = 60;            // 6 inches at 10 characters per inch
@@ -114,7 +114,7 @@ export function layout(blocks: Block[]): Layout {
   const newPage = () => { page = { lines: [], used: 0 }; pages.push(page); };
   const put = (w: W) => {
     const g = GEOMETRY[w.el];
-    page.lines.push({ row: page.used++, col: w.el === 'transition' ? COLS - w.len : g.col, el: w.el, kind: 'text', block: w.block, from: w.from, to: w.to, runs: w.runs });
+    page.lines.push({ row: page.used++, col: w.el === 'transition' ? (opensLeft(w.el, w.runs.map(r => r.t).join('')) ? 0 : COLS - w.len) : g.col, el: w.el, kind: 'text', block: w.block, from: w.from, to: w.to, runs: w.runs });
   };
   const putExtra = (kind: 'more' | 'contd', t: string, src: W) => {
     for (const [a, b] of wrap(t, GEOMETRY.character.width))

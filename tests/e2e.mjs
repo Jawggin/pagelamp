@@ -145,7 +145,7 @@ const scenarios = {
     await p.click('[role=tab] >> text=Learn'); await p.waitForSelector('.lesson h1'); await t.shot('learn');
     await t.type('nothing should reach the script'); await p.click('[role=tab] >> text=Script'); eq(await where(), spot); eq(await lines(), before);
     // Practice: fix a broken heading, format only
-    await p.click('[role=tab] >> text=Learn'); eq(await p.textContent('.progress'), '0 of 22 lessons done. Take them in any order.');
+    await p.click('[role=tab] >> text=Learn'); eq(await p.textContent('.progress'), '0 of 31 lessons done. Take them in any order.');
     await p.click('.lessons >> text=Scene headings'); await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); eq(await p.locator('.checks .ok').count(), 0);
     await t.type('int. moon base'); eq(await p.locator('.checks .ok').count(), 2); await t.type(' - night'); await until(async () => (await p.textContent('.verdict')).includes('looks right'), 'verdict'); await t.shot('practice');
     await t.press(`${MOD}+z`); await t.menu('undo'); eq(await lines(), before); // undo stays on the practice page
@@ -153,8 +153,8 @@ const scenarios = {
     await until(async () => p.evaluate(() => document.querySelector('#learn').hidden), 'back on script'); eq(await lines(), before); eq(await file(), saved); eq((await p.evaluate(() => window.api.list())).length, 1);
     // Every lesson opens, fits, and its practice page works
     await p.click('[role=tab] >> text=Learn');
-    const n = await p.locator('.lessons ul button').count(); eq(n, 26); // 22 lessons, 4 scenes
-    for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i < 22) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
+    const n = await p.locator('.lessons ul button').count(); eq(n, 35); // 31 lessons, 4 scenes
+    for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i < 31) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
     // Example scene, notes lined up and not overlapping, then a copy of my own
     await p.click('.lessons >> text=Lane Six'); await p.waitForTimeout(200); await t.shot('example');
     const tops = await p.evaluate(() => [...document.querySelectorAll('.margin li')].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })); for (let i = 1; i < tops.length; i++) assert(tops[i][0] >= tops[i - 1][1], 'notes overlap');
@@ -162,8 +162,8 @@ const scenarios = {
     await p.click('[role=tab] >> text=Learn'); assert(!(await p.textContent('.sample-text')).includes('Mine now')); eq((await p.evaluate(() => window.api.list())).length, 2);
     // Progress survives a restart
     await p.click('.lessons >> text=Say less'); await p.click('text=Mark as done'); await p.waitForTimeout(150); await t.app.close(); eq(t.errors, []);
-    t = await launch(dir); p = t.p; await p.click('[role=tab] >> text=Learn'); assert.match(await p.textContent('.progress'), /^2 of 22/); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 640)); await p.waitForTimeout(200); await t.shot('learn-narrow');
-    for (let i = 0; i < 26; i++) { await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} is cut off in a small window`); }
+    t = await launch(dir); p = t.p; await p.click('[role=tab] >> text=Learn'); assert.match(await p.textContent('.progress'), /^2 of 31/); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 640)); await p.waitForTimeout(200); await t.shot('learn-narrow');
+    for (let i = 0; i < 35; i++) { await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} is cut off in a small window`); }
     eq(t.errors, []); await t.app.close();
   },
 
@@ -182,6 +182,8 @@ const scenarios = {
     // From a hint, and from the toolbar, to the matching lesson
     await p.click('.hint'); await p.click('text=See the lesson'); await until(async () => (await p.textContent('.lesson h1')) === 'Headings with a piece missing', 'lesson from hint'); await p.click('[role=tab] >> text=Script');
     for (const [b, title] of [['[data-el-button=paren]', 'Parentheticals'], ['[data-el-button=transition]', 'Transitions'], ['[data-el-button=action]', 'Action lines']]) { await until(async () => { await p.mouse.move(600, 500); await p.hover(b); await p.waitForTimeout(450); return p.locator('.tip button').count(); }, 'explanation'); if (title === 'Parentheticals') await t.shot('tooltip'); await until(async () => { if (await p.evaluate(() => document.querySelector('#learn')?.hidden !== false)) { await p.mouse.move(600, 500); await p.hover(b); await p.waitForTimeout(450); await p.hover('.tip button', { timeout: 500 }); await p.waitForTimeout(400); await p.click('.tip button', { timeout: 500 }); } return (await p.textContent('.lesson h1')) === title; }, title); await p.click('[role=tab] >> text=Script'); }
+    // One kind can be hidden on its own
+    await p.locator('.script > p').last().click(); await p.keyboard.press(END); await p.keyboard.press('Enter'); await p.keyboard.type('Bo is sitting on a wall.'); await p.keyboard.press('Enter'); await p.waitForSelector('[data-hint=slow-verb]'); await p.click('[data-hint=slow-verb]'); await t.shot('hint-kind'); await p.click('text=Hide this kind'); await p.waitForTimeout(450); eq(await p.locator('.hint').evaluateAll(e => e.map(x => x.dataset.hint)), ['no-time']);
     // One switch
     await p.click('[aria-label=More]'); await p.click('.menu >> text=Show hints'); await p.waitForTimeout(450); eq(await p.locator('.hint').count(), 0); await t.app.close(); t = await launch(dir); p = t.p; await p.click('.card-open'); await p.waitForSelector('.script'); await p.waitForTimeout(500); eq(await p.locator('.hint').count(), 0);
     eq(t.errors, []); await t.app.close();
@@ -378,7 +380,7 @@ const scenarios = {
     // Transition, styles
     await t.press(END, 'Enter', `${MOD}+6`); await p.click('[data-cut="SMASH CUT TO:"]'); eq((await L()).at(-1), 'transition: SMASH CUT TO:');
     await t.shot('toolbar-transition');
-    await t.press('Enter'); eq(await t.on(), 'Scene'); await t.type('int. cave - night'); await t.press('Enter'); await t.type('a '); await t.press(`${MOD}+b`); await t.type('bold'); await t.press(`${MOD}+b`); await t.type(' move');
+    await p.click('[data-cut="FADE IN:"]'); eq((await L()).at(-1), 'transition: FADE IN:'); assert(await p.evaluate(() => { const l = [...document.querySelectorAll('.script > p')], x = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().left; }; return Math.abs(x(l.at(-1)) - x(l[0])) < 2; }), 'FADE IN is not at the left edge'); await p.click('[data-cut="SMASH CUT TO:"]'); await t.press('Enter'); eq(await t.on(), 'Scene'); await t.type('int. cave - night'); await t.press('Enter'); await t.type('a '); await t.press(`${MOD}+b`); await t.type('bold'); await t.press(`${MOD}+b`); await t.type(' move');
     eq(await p.locator('.script strong').allTextContents(), ['bold']);
     // Sidebar follows and jumps
     eq(await p.locator('.scenes button').allTextContents(), ['EXT. PIER - DAY', 'INT. CAVE - NIGHT']); eq(await p.textContent('.scenes .on'), 'INT. CAVE - NIGHT');

@@ -1,6 +1,6 @@
 // The Learn side: lessons, example scenes, and a practice page that is never connected to saving.
 import type { Settings } from '../shared/api';
-import { Block, Script } from '../shared/script';
+import { Block, Script, opensLeft, textOf } from '../shared/script';
 import { EXAMPLES, Example, LESSONS, Lesson, SECTIONS, lesson, noteLines, practiceStart, sample } from '../shared/lessons';
 import { newDoc, save } from '../shared/ydoc';
 import { api, attempt, h } from './ui';
@@ -8,7 +8,7 @@ import { Writer, write } from './write';
 
 /** Script text in its real layout, just smaller. */
 function page(blocks: Block[]) {
-  return h('div', { class: 'sample-text' }, blocks.map((b, i) => h('p', { 'data-el': b.el, 'data-line': i, class: i ? '' : 'page-top' }, b.runs.map(r => {
+  return h('div', { class: 'sample-text' }, blocks.map((b, i) => h('p', { 'data-el': b.el, 'data-line': i, class: [!i && 'page-top', opensLeft(b.el, textOf(b)) && 'opens-left'].filter(Boolean).join(' ') }, b.runs.map(r => {
     let n: Node = document.createTextNode(r.t);
     if (r.b) n = h('strong', {}, n); if (r.i) n = h('em', {}, n); if (r.u) n = h('u', {}, n);
     return n;

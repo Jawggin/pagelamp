@@ -3,6 +3,7 @@ import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Node } from 'prosemirror-model';
 import { GEOMETRY, Layout, ROWS, layout } from '../shared/layout';
+import { opensLeft } from '../shared/script';
 import { docBlocks } from './schema';
 
 const LINE = 16, CH = 9.6, MARGIN = 96, GAP = 28;
@@ -27,6 +28,7 @@ function build(doc: Node) {
   const starts: number[] = []; doc.forEach((_, p) => starts.push(p));
   const top = (i: number) => decos.push(Decoration.node(starts[i], starts[i] + doc.child(i).nodeSize, { class: 'page-top' }));
   top(0);
+  doc.forEach((n, p) => { if (opensLeft(n.attrs.el, n.textContent)) decos.push(Decoration.node(p, p + n.nodeSize, { class: 'opens-left' })); });
   l.pages.forEach((p, n) => {
     if (!n) return;
     const prev = l.pages[n - 1], first = p.lines.find(x => x.kind === 'text'); if (!first) return;
