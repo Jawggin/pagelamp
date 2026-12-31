@@ -84,6 +84,62 @@ describe('pasting', () => {
   it('our own copied text', () => expect(parsePasted(blocksToFountain(EVERYTHING))).toEqual(EVERYTHING));
 });
 
+describe('scripts without proper spacing', () => {
+  const TIGHT = `My Small Film
+
+FADE IN:
+INT. BOAT SHED - MORNING
+A kettle WHISTLES. Nobody comes to turn it off, and the whole shed slowly fills with steam.
+WANDA PIKE (70, in a captain's hat) opens one eye.
+She checks a paper chart: "HIGH TIDE. TODAY. 6 AM."
+WANDA
+(hoarse)
+Not today, thank you.
+She pulls the hat down over her face.
+WANDA (CONT'D)
+(to the kettle)
+I said not today.
+The kettle stops, as if it heard her, and the shed goes quiet.
+EXT. BOAT SHED - CONTINUOUS
+Wanda steps out and finds the sea has already gone. There is only sand, all the way to the horizon.
+
+INT. HARBOUR OFFICE - DAY
+
+Wanda swings the door so hard that every chart on every wall of the office lifts and settles.
+OLD HARBOUR MASTER
+You're late.
+WANDA
+I'm here about the s-sea.
+                OLD HARBOUR MASTER
+Take a number.
+
+A long bench of captains
+Every hat in the room turns to look at Wanda, and then every hat politely turns away again.
+A GRAND PARADE OF CAPTAINS COMING AND GOING
+
+HARBOUR CLERK (V.O.)
+(over speaker)
+Wanda Pike, please come up to window
+Nine.
+
+She stands and walks to the window at the very far end. The
+floor creaks under her until there is only her
+breathing and the CLOCK.`;
+  const want = [['action', 'My Small Film'], ['transition', 'FADE IN:'], ['scene', 'INT. BOAT SHED - MORNING'], ['action', 'A kettle WHISTLES. Nobody comes to turn it off, and the whole shed slowly fills with steam.'], ['action', "WANDA PIKE (70, in a captain's hat) opens one eye."], ['action', 'She checks a paper chart: "HIGH TIDE. TODAY. 6 AM."'],
+    ['character', 'WANDA'], ['paren', '(hoarse)'], ['dialogue', 'Not today, thank you.'], ['action', 'She pulls the hat down over her face.'], ['character', "WANDA (CONT'D)"], ['paren', '(to the kettle)'], ['dialogue', 'I said not today.'], ['action', 'The kettle stops, as if it heard her, and the shed goes quiet.'],
+    ['scene', 'EXT. BOAT SHED - CONTINUOUS'], ['action', 'Wanda steps out and finds the sea has already gone. There is only sand, all the way to the horizon.'], ['scene', 'INT. HARBOUR OFFICE - DAY'], ['action', 'Wanda swings the door so hard that every chart on every wall of the office lifts and settles.'],
+    ['character', 'OLD HARBOUR MASTER'], ['dialogue', "You're late."], ['character', 'WANDA'], ['dialogue', "I'm here about the s-sea."], ['character', 'OLD HARBOUR MASTER'], ['dialogue', 'Take a number.'], ['action', 'A long bench of captains'], ['action', 'Every hat in the room turns to look at Wanda, and then every hat politely turns away again.'], ['action', 'A GRAND PARADE OF CAPTAINS COMING AND GOING'],
+    ['character', 'HARBOUR CLERK (V.O.)'], ['paren', '(over speaker)'], ['dialogue', 'Wanda Pike, please come up to window Nine.'], ['action', 'She stands and walks to the window at the very far end. The floor creaks under her until there is only her breathing and the CLOCK.']];
+  it('finds every scene, name and line, imported or pasted', () => { expect(brief(parseFountain(TIGHT).blocks)).toEqual(want); expect(brief(parsePasted(TIGHT))).toEqual(want.map(([e, t]) => [e, t.replace(" (CONT'D)", '')])); });
+  it('comes back the same after saving as Fountain', () => { const b = parseFountain(TIGHT).blocks; expect(parseFountain(toFountain(script(b))).blocks).toEqual(b); });
+  it('loses no words', () => { const w = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu)!.join(' '); expect(w(parseFountain(TIGHT).blocks.map(textOf).join(' '))).toBe(w(TIGHT)); });
+  it('leaves properly spaced scripts to the normal rules', () => {
+    const b = parseFountain('INT. A - DAY\n\nShe counts.\nOne.\nTwo.\n\nJO\nRoses are red\nviolets are blue\n\nBANG\nSomething falls.\n').blocks;
+    expect(brief(b)).toEqual([['scene', 'INT. A - DAY'], ['action', 'She counts.\nOne.\nTwo.'], ['character', 'JO'], ['dialogue', 'Roses are red\nviolets are blue'], ['character', 'BANG'], ['dialogue', 'Something falls.']]);
+    expect(brief(parseFountain('!INT. is a word\nINT. so is this\n\nHi.').blocks)).toEqual([['action', 'INT. is a word\nINT. so is this'], ['action', 'Hi.']]);
+  });
+});
+
 describe('Yjs document', () => {
   it('saves and loads without loss', () => {
     const s = { blocks: EVERYTHING, titlePage: { title: 'T', author: 'A', basedOn: '', contact: '', draft: '', include: true } };

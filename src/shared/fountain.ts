@@ -92,6 +92,8 @@ export function parseFountain(input: string): Script & { skipped: number } {
     const clean = parseInline(v).map(r => r.t).join('');
     (titlePage as any)[k] = (titlePage as any)[k] ? (titlePage as any)[k] + '\n' + clean : clean;
   }
+  const rest = lines.slice(i);
+  if (isTight(rest)) return { blocks: readTight(rest), titlePage, skipped };
   const blocks: Block[] = [];
   const add2 = (el: El, t: string) => blocks.push({ el, runs: t.split('\n').flatMap((l, n) => [...(n ? [{ t: '\n' }] : []), ...parseInline(l)]).reduce<Run[]>((o, r) => (push(o, r), o), []) });
   const blankAt = (n: number) => n < 0 || n >= lines.length || lines[n] === '' || (lines[n].trim() === '' && lines[n].length < 2);
@@ -157,14 +159,77 @@ export function blocksToFountain(blocks: Block[]): string {
     if (b.el === 'character' && (!isCue(line) || looksLikeHeading(flat) || /^[!@.>#=~]/.test(line))) line = '@' + line;
     if (b.el === 'character' && !blocks[n + 1]?.runs.length && line[0] !== '@') line = '@' + line;
     if (b.el === 'paren' && !/^\(.*\)$/s.test(line)) line = `(${line.replace(/^\(|\)$/g, '')})`;
-    if (speech) line = line.split('\n').map(x => (x.trim() ? x : '  ')).join('\n');
+    if (speech) line = line.split('\n').map((x, k, a) => (x.trim() ? (k < a.length - 1 ? x + '  ' : x) : '  ')).join('\n'); // two spaces: this break is meant
     if (b.el === 'action') {
       const first = line.split('\n')[0].trim();
-      if (/^[!@.>#=~]/.test(first) || looksLikeHeading(first) || TRANSITION.test(first) || FADES.test(first) || (line.includes('\n') && isCue(first))) line = '!' + line;
+      if (/^[!@.>#=~]/.test(first) || looksLikeHeading(first) || TRANSITION.test(first) || FADES.test(first) || line.includes('\n')) line = '!' + line;
       line = line.split('\n').map(x => (x.trim() ? x : '  ')).join('\n');
     }
     out += (out ? (attached ? '\n' : '\n\n') : '') + line;
     prev = b.el;
+  }
+  return out;
+}
+
+// ---------- scripts without proper spacing ----------
+// Typed in a word processor or copied from a page: headings and names sit right against the lines
+// around them. Strictly that is one big paragraph, so here the shape of each line decides instead.
+const NOT_CUES = /^(LATER|MOMENTS LATER|CONTINUOUS|BLACK|BANG|SILENCE|MONTAGE|INTERCUT|FLASHBACK|END|THE END|TITLE|SUPER|BACK TO SCENE|SAME|CONTINUED|OMITTED)\b/;
+const bareCue = (l: string) => l.replace(/\([^)]*\)/g, '').trim();
+const maybeCue = (l: string) => isCue(l) && !looksLikeHeading(l) && !FADES.test(l) && bareCue(l).split(/\s+/).length <= 4 && !NOT_CUES.test(l);
+const isAside = (l: string) => /^\(.*\)$/.test(l);
+const forced = (l: string) => /^\s*!/.test(l);
+
+/** True when a heading, or a name followed by a parenthetical, is stuck to the line above it. */
+function isTight(lines: string[]): boolean {
+  let block = false; // inside a paragraph marked as action on purpose
+  return lines.some((raw, i) => {
+    const l = raw.trim(), above = lines[i - 1]?.trim() ?? '';
+    if (!l) { block = false; return false; }
+    if (!above) block = forced(raw);
+    if (block || !above) return false;
+    return (looksLikeHeading(l) && l.length < 90 && !/[a-z]{3}.*[.!?]$/.test(l)) || (maybeCue(l) && !maybeCue(above) && !isAside(above) && isAside(lines[i + 1]?.trim() ?? ''));
+  });
+}
+/** Was this break only the edge of a page, rather than a new thought? */
+const wrapped = (a: string, b: string, width: number) => {
+  if (/ {2}$/.test(a)) return false;
+  const x = a.trim(), y = b.trim(); if (!x || !y) return false;
+  const full = x.length <= width + 2 && x.length + 1 + y.split(/\s/)[0].length > width;
+  return !/[.!?:…"”)-]$/.test(x) ? full || /^\p{Ll}/u.test(y) : full && /^\p{Ll}/u.test(y);
+};
+function readTight(lines: string[]): Block[] {
+  const out: Block[] = [], put = (el: El, t: string) => out.push({ el, runs: parseInline(t.trim()) });
+  for (let i = 0; i < lines.length; ) {
+    if (!lines[i].trim()) { i++; continue; }
+    let end = i; while (end < lines.length && lines[end].trim()) end++;
+    const group = lines.slice(i, end); i = end;
+    if (forced(group[0])) { out.push({ el: 'action', runs: group.flatMap((l, n) => [...(n ? [{ t: '\n' }] : []), ...parseInline(n ? l.trimEnd() : l.trim().slice(1))]).reduce<Run[]>((o, r) => (push(o, r), o), []) }); continue; }
+    // One long line means nobody broke lines by hand here: each line is a whole paragraph.
+    const whole = group.some(l => l.trim().length > 62);
+    for (let k = 0; k < group.length; ) {
+      const l = group[k].trim(), next = group[k + 1]?.trim() ?? '';
+      if (/^={3,}$/.test(l)) { k++; continue; }
+      if (/^\.[^.]/.test(l)) { put('scene', l.slice(1)); k++; continue; }
+      if (looksLikeHeading(l) && l.length < 90) { put('scene', l.replace(/\s*#[^#]+#$/, '')); k++; continue; }
+      if (TRANSITION.test(l) || FADES.test(l)) { put('transition', l); k++; continue; }
+      if (l[0] === '@' || (maybeCue(l) && next && !maybeCue(next) && !looksLikeHeading(next))) {
+        put('character', formatCueSafe(l.replace(/^@/, ''))); k++;
+        for (let said = 0; k < group.length; ) {
+          const d = group[k].trim();
+          if (isAside(d) && (!said || (group[k + 1] && !whole))) { put('paren', d); k++; continue; }
+          if (looksLikeHeading(d) || TRANSITION.test(d) || FADES.test(d) || (maybeCue(d) && group[k + 1] && !maybeCue(group[k + 1].trim()))) break;
+          const before = group[k - 1];
+          if (said && !wrapped(before, d, 35) && (whole || d.length > 40 || (/[.!?…"”]$/.test(before.trim()) && before.trim().length + 1 + d.split(/\s/)[0].length <= 35))) break;
+          const last = out[out.length - 1];
+          if (last.el === 'dialogue') { push(last.runs, { t: wrapped(before, d, 35) || !whole ? ' ' : '\n' }); parseInline(d).forEach(r => push(last.runs, r)); } else put('dialogue', d);
+          said++; k++;
+        }
+        continue;
+      }
+      let t = l; while (group[k + 1] && wrapped(group[k], group[k + 1], 60) && !looksLikeHeading(group[k + 1]) && !maybeCue(group[k + 1].trim())) t += ' ' + group[++k].trim();
+      put('action', t); k++;
+    }
   }
   return out;
 }
@@ -180,24 +245,5 @@ export function parsePasted(input: string): Block[] {
   if (touching && lines.some(l => !l.trim())) return parseFountain('\n' + lines.join('\n')).blocks;
   lines = lines.filter(l => l.trim());
   if (full < 2) return parseFountain('\n' + lines.join('\n')).blocks;
-  // No spacing to go on: read the shape of each line instead.
-  const out: Block[] = [];
-  let talking = false;
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i].trim(), next = lines[i + 1]?.trim() ?? '';
-    if (looksLikeHeading(l)) { out.push(block('scene', l)); talking = false; }
-    else if (TRANSITION.test(l) || FADES.test(l)) { out.push(block('transition', l)); talking = false; }
-    else if (isCue(l) && next && !isCue(next) && !looksLikeHeading(next)) { out.push(block('character', l)); talking = true; }
-    else if (talking && /^\(.*\)$/.test(l)) out.push({ el: 'paren', runs: parseInline(l) });
-    else if (talking) {
-      const prev = out[out.length - 1];
-      if (prev.el === 'dialogue') {
-        // A short previous line that ended a sentence means the speech is over.
-        const lastLine = textOf(prev).length;
-        if (l.length > 40 || (/[.!?…"”]$/.test(textOf(prev)) && lastLine % 36 < 28)) { out.push({ el: 'action', runs: parseInline(l) }); talking = false; }
-        else prev.runs.push({ t: ' ' }, ...parseInline(l));
-      } else out.push({ el: 'dialogue', runs: parseInline(l) });
-    } else out.push({ el: 'action', runs: parseInline(l) });
-  }
-  return out;
+  return readTight(lines);
 }
