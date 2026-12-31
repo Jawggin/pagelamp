@@ -1,7 +1,7 @@
 // The Learn side: lessons, example scenes, and a practice page that is never connected to saving.
 import type { Settings } from '../shared/api';
 import { Block, Script, opensLeft, textOf } from '../shared/script';
-import { EXAMPLES, Example, LESSONS, Lesson, SECTIONS, lesson, noteLines, practiceStart, sample } from '../shared/lessons';
+import { EXAMPLES, Example, GUIDE, LESSONS, Lesson, SECTIONS, lesson, noteLines, practiceStart, sample } from '../shared/lessons';
 import { newDoc, save } from '../shared/ydoc';
 import { api, attempt, h } from './ui';
 import { Writer, write } from './write';
@@ -25,15 +25,20 @@ export function learnView(root: HTMLElement, settings: Settings, openCopy: (s: S
     const link = (id: string, label: string, extra?: string) => h('li', {}, h('button', { type: 'button', class: id === at ? 'on' : '', 'aria-current': id === at ? 'true' : undefined, onclick: () => open(id) },
       h('span', { class: 'tick', 'aria-hidden': 'true' }, learned.has(id) ? '✓' : ''), h('span', {}, label), learned.has(id) && h('span', { class: 'hidden-text' }, ' (done)'), extra && h('span', { class: 'soft kind' }, extra)));
     list.replaceChildren(h('p', { class: 'soft progress' }, `${LESSONS.filter(l => learned.has(l.id)).length} of ${LESSONS.length} lessons done. Take them in any order.`),
+      h('ul', {}, link('guide', 'When to use what')),
       ...SECTIONS.flatMap(s => [h('h2', {}, s), h('ul', {}, LESSONS.filter(l => l.section === s).map(l => link(l.id, l.title)))]),
       h('h2', {}, 'Example scenes'), h('ul', {}, EXAMPLES.map(e => link(e.id, e.title, e.kind))));
   }
   const nextOf = (l: Lesson) => LESSONS[(LESSONS.indexOf(l) + 1) % LESSONS.length];
   function leavePractice() { tidy(); tidy = () => {}; practice?.close(); practice = null; root.firstElementChild!.classList.remove('practicing'); }
 
+  function drawGuide() {
+    main.replaceChildren(h('article', {}, h('p', { class: 'soft' }, 'Quick guide'), h('h1', {}, 'When to use what'), h('p', {}, 'Find what is happening in your story on the left. These are the usual choices, not laws. Click one to see an example.'),
+      GUIDE.map(g => h('section', { class: 'guide' }, h('h2', {}, g.title), g.tips.map(t => h('button', { type: 'button', onclick: () => open(t.lesson) }, h('span', {}, t.when), h('span', {}, t.use)))))));
+  }
   function open(id: string) {
-    const l = lesson(id), e = EXAMPLES.find(x => x.id === id); if (!l && !e) return;
-    leavePractice(); at = id; drawList(); l ? drawLesson(l) : drawExample(e!);
+    const l = lesson(id), e = EXAMPLES.find(x => x.id === id); if (!l && !e && id !== 'guide') return;
+    leavePractice(); at = id; drawList(); l ? drawLesson(l) : e ? drawExample(e) : drawGuide();
     main.scrollTop = 0; list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }
   function drawLesson(l: Lesson) {

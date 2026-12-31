@@ -80,6 +80,11 @@ export const LESSONS: Lesson[] = [
     why: 'Two familiar signposts, and the heading does the describing.',
     task: 'Open with FADE IN, write one tiny scene, and end on FADE OUT. Typing “fade in” and pressing Enter works.', checks: [opens, heading, action, closes] },
   // ---------- Writing scenes ----------
+  { id: 'new-scene', section: 'Writing scenes', title: 'When to start a new scene',
+    text: ['Ask two questions. Are we somewhere else? Is it a different time? If either answer is yes, start a new scene with a new heading.', 'If someone walks in, or the mood changes, but we are in the same place at the same time, it is still the same scene. Moving straight into the next room is usually a new scene marked CONTINUOUS. Some guides allow a short heading for that, like THE HALLWAY.'],
+    bad: 'INT. KITCHEN - NIGHT\n\nAl washes one cup.\n\nThe next morning he is out in the garden, digging.', good: 'INT. KITCHEN - NIGHT\n\nAl washes one cup.\n\nEXT. GARDEN - MORNING\n\nAl digs a hole the size of a cup.',
+    why: 'New place, new time, new heading. Now we can see the jump instead of being told about it.',
+    task: 'Write a scene, then move to a new place or a new time. Type the new heading on an empty line, or press the Scene button.', checks: [headings(2), actions(2)] },
   { id: 'start-late', section: 'Writing scenes', title: 'Start late, leave early',
     text: ['Scenes often get stronger when they begin after the hellos and end before the goodbyes.', 'One way to try it: write the whole scene, then see how much of the top and bottom you can cut before it stops making sense.'],
     bad: 'INT. FLAT - EVENING\n\nJo knocks. Al opens the door.\n\nJO\nHi.\n\nAL\nHi. Come in. Tea?\n\nJO\nPlease. So, I sold the van.', good: 'INT. FLAT - EVENING\n\nTwo mugs of tea, going cold.\n\nAL\nYou sold the van.\n\nJO\nI sold the van.',
@@ -97,6 +102,11 @@ export const LESSONS: Lesson[] = [
     why: 'Each block is one picture, and the white space makes us wait.',
     task: 'This block is too long. Put the cursor where a new picture starts and press Enter to split it.', fix: true, checks: [actions(3), short] },
   // ---------- Dialogue ----------
+  { id: 'when-to-speak', section: 'Dialogue', title: 'When to let someone speak',
+    text: ['Try the scene in your head with the sound off. If we would still understand it, that moment may work better as action.', 'Let people speak when they want something from each other, when they are hiding something, or when the words will surprise us.'],
+    bad: 'INT. HOSPITAL ROOM - DAY\n\nDEV\nI brought you flowers because I am sorry I am late.\n\nMUM\nI am cross, but I am pleased to see you.', good: 'INT. HOSPITAL ROOM - DAY\n\nDev holds out petrol station flowers, price still on.\n\nMum checks the clock. Then she makes room on the bed.\n\nMUM\nYou got ripped off.',
+    why: 'The flowers say sorry and the space on the bed says it is fine. The one line is there because it is funny.',
+    task: 'Tell a small moment mostly in action, and save one line of talk for the end.', checks: [heading, actions(2), speaks(1)] },
   { id: 'say-less', section: 'Dialogue', title: 'Say less',
     text: ['People rarely say exactly what they mean, especially when it matters. Leaving a gap lets the audience lean in and work it out.', 'If a line explains a feeling, see what happens when you take it out.'],
     bad: 'INT. STATION - NIGHT\n\nEVE\nI am sad that you are leaving because I love you.\n\nMARCUS\nI love you as well but I must go.', good: 'INT. STATION - NIGHT\n\nEVE\nYou forgot your scarf.\n\nMARCUS\nIt’s your scarf.\n\nEVE\nI know.',
@@ -123,6 +133,11 @@ export const LESSONS: Lesson[] = [
     bad: 'INT. KITCHEN - MORNING\n\nMUM\nEat your toast.\n\nKIT\nI am eating it.\n\nMUM\nGood.', good: 'INT. KITCHEN - MORNING\n\nMUM\nEat your toast.\n\nKIT\nWhy are there two suitcases?\n\nMum butters a slice that is already buttered.',
     why: 'It starts as breakfast and ends as something else.',
     task: 'Start with something ordinary. End with one line that changes it.', checks: [heading, action, speaks(1)] },
+  { id: 'needs-a-scene', section: 'Structure', title: 'Does it need a scene?',
+    text: ['Before you write a scene, try finishing this sentence: “After this, ...”. If you can say what is different, it probably earns its place.', 'If two scenes do the same job, you could join them. If a scene only gets someone from one place to another, you could cut straight to them being there.'],
+    bad: 'INT. FLAT - DAY\n\nGrace puts on her coat.\n\nEXT. STREET - DAY\n\nGrace walks to the bank.\n\nINT. BANK - DAY\n\nGrace joins the queue.', good: 'INT. BANK - DAY\n\nGrace, coat buttoned wrong, slides a note under the glass.\n\nThe TELLER reads it. Reads it again.',
+    why: 'We skip the walk and lose nothing. The badly buttoned coat tells us she left in a hurry.',
+    task: 'Skip the journey. Start a scene at the moment something is about to change.', checks: [heading, action, short] },
   { id: 'three-parts', section: 'Structure', title: 'Beginning, middle, end',
     text: ['One common shape has three parts. Someone’s normal life is knocked over, they struggle to fix it, and it ends in a new kind of normal.', 'Plenty of good stories do it differently. It is a handy map when you feel lost, not a law.'],
     bad: 'INT. SHOP - DAY\n\nA thief robs the shop. Later he is sorry and pays it back.', good: 'INT. SHOP - DAY\n\nDev empties the till into his coat.\n\nEXT. SHOP - NIGHT\n\nThe owner tapes a sign to the door: CLOSED FOR GOOD.\n\nINT. SHOP - MORNING\n\nDev, in an apron, turns the sign around.',
@@ -206,6 +221,42 @@ export const LESSONS: Lesson[] = [
     bad: 'INT. CLINIC - DAY\n\nDR SHAH\nSit down, please.\n\nTESS\nIs it bad?\n\nDOCTOR SHAH\nIt’s a splinter.', good: 'INT. CLINIC - DAY\n\nDR SHAH\nSit down, please.\n\nTESS\nIs it bad?\n\nDR SHAH\nIt’s a splinter.',
     why: 'One doctor, one name, everywhere.',
     task: 'Three names, but only two people. Click the odd one out and pick the right name from the toolbar.', fix: true, checks: [speaks(3), people(2)] },
+];
+// ---------- the quick guide ----------
+export interface Tip { when: string; use: string; lesson: string }
+export const GUIDE: { title: string; tips: Tip[] }[] = [
+  { title: 'Starting', tips: [
+    { when: 'You are opening the script', use: 'Write FADE IN: and then your first scene heading. Or go straight to the heading.', lesson: 'open-and-close' },
+    { when: 'You do not know how to begin a scene', use: 'Skip the hellos. Start just before something goes wrong.', lesson: 'start-late' }] },
+  { title: 'New scene, or same scene?', tips: [
+    { when: 'We go somewhere else', use: 'New scene heading.', lesson: 'new-scene' },
+    { when: 'Time jumps, even in the same place', use: 'New scene heading ending in LATER, or the new time of day.', lesson: 'new-scene' },
+    { when: 'Someone walks straight into the next room', use: 'New scene heading ending in CONTINUOUS.', lesson: 'new-scene' },
+    { when: 'Someone new comes in, or the mood changes', use: 'Same scene. Just write an action line.', lesson: 'new-scene' },
+    { when: 'You are not sure a scene is needed', use: 'Ask what is different after it. If nothing is, try cutting it or joining it to another.', lesson: 'needs-a-scene' },
+    { when: 'You are not sure when to stop', use: 'End soon after the thing that changes. Leave before the goodbyes.', lesson: 'start-late' }] },
+  { title: 'Showing things', tips: [
+    { when: 'Something happens that we can see or hear', use: 'Action, in the present tense.', lesson: 'action-lines' },
+    { when: 'You imagine a new picture', use: 'Press Enter and start a new action line.', lesson: 'short-blocks' },
+    { when: 'Someone feels something', use: 'Action. Show what they do about it.', lesson: 'show-it' },
+    { when: 'A person appears for the first time', use: 'Action, with their name in CAPITALS and one detail.', lesson: 'first-meeting' },
+    { when: 'A sound or object really matters', use: 'Put that one word in CAPITALS.', lesson: 'capitals' },
+    { when: 'There is a text message or a sign', use: 'Action, with the exact words in quote marks.', lesson: 'words-on-screen' }] },
+  { title: 'Talking', tips: [
+    { when: 'Someone speaks', use: 'Their name, then dialogue under it.', lesson: 'names-and-dialogue' },
+    { when: 'You could say it or show it', use: 'Show it. Save talk for when they want something or are hiding something.', lesson: 'when-to-speak' },
+    { when: 'A line could be taken the wrong way', use: 'A short parenthetical, like (joking).', lesson: 'parentheticals' },
+    { when: 'They are nearby, but we cannot see them', use: 'O.S. after the name.', lesson: 'voices' },
+    { when: 'They are on the phone, or narrating', use: 'V.O. after the name.', lesson: 'phone-calls' },
+    { when: 'They speak, do something, then speak again', use: '(CONT’D) after the second name.', lesson: 'still-talking' },
+    { when: 'A speech fills a big part of the page', use: 'Break it with a small action.', lesson: 'long-speeches' }] },
+  { title: 'Playing with time', tips: [
+    { when: 'Lots of short moments, or someone learning something', use: 'A montage.', lesson: 'montage' },
+    { when: 'The story jumps into the past', use: 'FLASHBACK: on the way in, END FLASHBACK on the way out.', lesson: 'flashbacks' }] },
+  { title: 'Leaving a scene', tips: [
+    { when: 'You are going to the next scene as normal', use: 'Nothing. Just write the next heading.', lesson: 'transitions' },
+    { when: 'The jump itself is a shock or a joke', use: 'SMASH CUT TO:', lesson: 'transitions' },
+    { when: 'The script is over', use: 'FADE OUT. Then read it aloud and check it before you send it.', lesson: 'before-you-send' }] },
 ];
 export const lesson = (id: string) => LESSONS.find(l => l.id === id);
 

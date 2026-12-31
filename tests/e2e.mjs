@@ -145,7 +145,7 @@ const scenarios = {
     await p.click('[role=tab] >> text=Learn'); await p.waitForSelector('.lesson h1'); await t.shot('learn');
     await t.type('nothing should reach the script'); await p.click('[role=tab] >> text=Script'); eq(await where(), spot); eq(await lines(), before);
     // Practice: fix a broken heading, format only
-    await p.click('[role=tab] >> text=Learn'); eq(await p.textContent('.progress'), '0 of 31 lessons done. Take them in any order.');
+    await p.click('[role=tab] >> text=Learn'); eq(await p.textContent('.progress'), '0 of 34 lessons done. Take them in any order.');
     await p.click('.lessons >> text=Scene headings'); await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); eq(await p.locator('.checks .ok').count(), 0);
     await t.type('int. moon base'); eq(await p.locator('.checks .ok').count(), 2); await t.type(' - night'); await until(async () => (await p.textContent('.verdict')).includes('looks right'), 'verdict'); await t.shot('practice');
     await t.press(`${MOD}+z`); await t.menu('undo'); eq(await lines(), before); // undo stays on the practice page
@@ -153,8 +153,10 @@ const scenarios = {
     await until(async () => p.evaluate(() => document.querySelector('#learn').hidden), 'back on script'); eq(await lines(), before); eq(await file(), saved); eq((await p.evaluate(() => window.api.list())).length, 1);
     // Every lesson opens, fits, and its practice page works
     await p.click('[role=tab] >> text=Learn');
-    const n = await p.locator('.lessons ul button').count(); eq(n, 35); // 31 lessons, 4 scenes
-    for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i < 31) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
+    const n = await p.locator('.lessons ul button').count(); eq(n, 39); // the guide, 34 lessons, 4 scenes
+    for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i > 0 && i < 35) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
+    // The quick guide: from the script's menu, and on to a lesson
+    if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.click('[role=tab] >> text=Script'); await p.click('[aria-label=More]'); await p.click('.menu >> text=When to use what'); await p.waitForSelector('.guide'); await t.shot('guide'); await p.click('.guide button >> text=Time jumps'); eq(await p.textContent('.lesson h1'), 'When to start a new scene');
     // Example scene, notes lined up and not overlapping, then a copy of my own
     await p.click('.lessons >> text=Lane Six'); await p.waitForTimeout(200); await t.shot('example');
     const tops = await p.evaluate(() => [...document.querySelectorAll('.margin li')].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })); for (let i = 1; i < tops.length; i++) assert(tops[i][0] >= tops[i - 1][1], 'notes overlap');
@@ -162,8 +164,8 @@ const scenarios = {
     await p.click('[role=tab] >> text=Learn'); assert(!(await p.textContent('.sample-text')).includes('Mine now')); eq((await p.evaluate(() => window.api.list())).length, 2);
     // Progress survives a restart
     await p.click('.lessons >> text=Say less'); await p.click('text=Mark as done'); await p.waitForTimeout(150); await t.app.close(); eq(t.errors, []);
-    t = await launch(dir); p = t.p; await p.click('[role=tab] >> text=Learn'); assert.match(await p.textContent('.progress'), /^2 of 31/); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 640)); await p.waitForTimeout(200); await t.shot('learn-narrow');
-    for (let i = 0; i < 35; i++) { await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} is cut off in a small window`); }
+    t = await launch(dir); p = t.p; await p.click('[role=tab] >> text=Learn'); assert.match(await p.textContent('.progress'), /^2 of 34/); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 640)); await p.waitForTimeout(200); await t.shot('learn-narrow');
+    for (let i = 0; i < 39; i++) { await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} is cut off in a small window`); }
     eq(t.errors, []); await t.app.close();
   },
 

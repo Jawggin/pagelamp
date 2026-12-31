@@ -25,17 +25,17 @@ import { docBlocks, fromBlock, schema, toBlock } from './schema';
 import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
 import { assistKey, assistPlugin, clearFind, find } from './assist';
-import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, plural, toast } from './ui';
+import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, nav, plural, toast } from './ui';
 
 const NAMES: Record<El, [string, string]> = {
-  scene: ['Scene', 'Says where and when we are. Starts each new scene.'],
-  action: ['Action', 'What we see and hear, in the present tense.'],
-  character: ['Character', 'The name of the person about to speak.'],
-  dialogue: ['Dialogue', 'The words they say out loud.'],
-  paren: ['Parenthetical', 'A short note on how a line is said, like (whispering).'],
-  transition: ['Transition', 'How we move to the next scene, like CUT TO.'],
+  scene: ['Scene', 'Use it when the place or the time changes.'],
+  action: ['Action', 'Use it for anything we see or hear, in the present tense.'],
+  character: ['Character', 'Use it when someone is about to speak. This is their name.'],
+  dialogue: ['Dialogue', 'Use it for the words they say out loud.'],
+  paren: ['Parenthetical', 'Use it when a line could be taken the wrong way, like (joking).'],
+  transition: ['Transition', 'Use it when the jump to the next scene matters. Most scenes need none.'],
 };
-const LESSON: Record<El, string> = { scene: 'scene-headings', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
+const LESSON: Record<El, string> = { scene: 'new-scene', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
 export interface Writer { id: string; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
 export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session, practice?: (b: Block[]) => void): Writer {
@@ -282,7 +282,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       h('label', { class: 'switch', 'data-tip': 'Type “jake: who’s there?” or “int. kitchen night” and press Enter' }, plainSwitch, 'Plain typing'),
       voice.button, undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'When to use what', do: () => nav.lesson('guide') }, null, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status)));

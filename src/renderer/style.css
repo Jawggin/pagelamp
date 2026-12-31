@@ -172,3 +172,6 @@ dialog h2 { margin: 0 0 14px; font-size: 16px; } dialog form { display: grid; ga
 .drop-above::before, .drop-below::after { content: ''; position: absolute; left: 4px; right: 4px; height: 2px; border-radius: 1px; background: var(--accent); z-index: 1; } .drop-above::before { top: -1px; } .drop-below::after { bottom: -1px; }
 .reading { background: var(--accent-bg); box-shadow: 0 0 0 4px var(--accent-bg); border-radius: 1px; } .now { font-weight: 600; } .practice .reading-bar { display: none; }
 .voice-list { max-height: 50vh; overflow: auto; display: grid; gap: 8px; } .voice-who { width: 110px; overflow: hidden; text-overflow: ellipsis; } .voice-row select { width: 230px; }
+
+.guide { margin-top: 24px; } .guide h2 { font-size: 15px; margin: 0 0 6px; } .guide button { display: grid; grid-template-columns: 1fr 1.3fr; gap: 20px; width: 100%; text-align: left; white-space: normal; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 10px 6px; line-height: 1.4; font-size: 14px; } .guide button span:last-child { color: var(--soft); }
+@container (max-width: 560px) { .guide button { grid-template-columns: 1fr; gap: 2px; } }
