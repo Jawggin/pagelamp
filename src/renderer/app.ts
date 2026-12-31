@@ -19,6 +19,7 @@ let learn: ReturnType<typeof learnView> | null = null;
 async function showLearn(on: boolean, lesson?: string) {
   if (on && !learn) learn = learnView(over, await api.getSettings(), s => { showLearn(false); create(s); });
   if (on && lesson) learn!.open(lesson);
+  if (on) writer?.quiet();
   over.hidden = !on; root.inert = on;
   scriptTab.setAttribute('aria-selected', String(!on)); learnTab.setAttribute('aria-selected', String(on));
   if (on) learn!.focus(); else writer?.focus();
@@ -54,12 +55,13 @@ async function join(code?: string) {
   });
 }
 
+const openWaiting = () => importScript(open, writer ?? undefined, api.takeFile);
 api.onMenu(c => {
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
   if (!over.hidden) { if (['undo', 'redo', 'find'].includes(c)) { learn!.menu(c); return; } showLearn(false); }
   if (writer?.menu(c)) return;
-  if (c === 'new') create(); else if (c === 'home') showHome(); else if (c === 'import') receive(); else if (c === 'join') join();
+  if (c === 'new') create(); else if (c === 'home') showHome(); else if (c === 'import') receive(); else if (c === 'join') join(); else if (c === 'open-file') openWaiting();
   else if (c === 'undo' || c === 'redo') document.execCommand(c);
 });
 api.onFlush(async () => { await writer?.flush(); });
-showHome();
+showHome().then(openWaiting);

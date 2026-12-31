@@ -15,13 +15,13 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 const eq = assert.deepEqual;
 
-async function launch(dir, relay) {
-  const app = await _electron.launch({ args: ['.', `--data-dir=${dir}`, ...(relay ? [`--relays=${relay}`] : [])], colorScheme: 'no-override' });
+async function launch(dir, relay, extra = []) {
+  const app = await _electron.launch({ ...(process.env.APP && { executablePath: process.env.APP }), args: [...(process.env.APP ? [] : ['.']), `--data-dir=${dir}`, ...extra, ...(relay ? [`--relays=${relay}`] : [])], colorScheme: 'no-override' });
   const p = await app.firstWindow();
   const errors = [];
   p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   p.setDefaultTimeout(8000);
-  await p.waitForSelector('.home');
+  await p.waitForSelector('.home, .script');
   const t = {
     app, p, errors,
     type: s => p.keyboard.type(s), press: async (...k) => { for (const x of k) await p.keyboard.press(x); },
@@ -44,8 +44,8 @@ async function pdfText(bytes) {
   const pdf = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise, out = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const rows = new Map();
-    for (const it of (await (await pdf.getPage(i)).getTextContent()).items) if (it.str.trim()) { const y = Math.round(it.transform[5]); rows.set(y, (rows.get(y) ?? '') + it.str); }
-    out.push([...rows].sort((a, b) => b[0] - a[0]).map(r => r[1]));
+    for (const it of (await (await pdf.getPage(i)).getTextContent()).items) if (it.str.trim()) { const y = Math.round(it.transform[5]); rows.set(y, [...(rows.get(y) ?? []), [it.transform[4], it.str]]); }
+    out.push([...rows].sort((a, b) => b[0] - a[0]).map(r => r[1].sort((a, b) => a[0] - b[0]).map(x => x[1]).join('')));
   }
   return out;
 }
@@ -88,7 +88,52 @@ async function two(dir, relay) {
 }
 const finish = async (relay, ...ts) => { for (const t of ts) eq(t.errors.filter(e => !/ERR_|WebSocket/.test(e)), []); await Promise.all(ts.map(t => t.app.close())); relay.close(); };
 
+const headings = t => t.p.locator('.scenes button').allTextContents();
+const drag = async (t, from, to, below) => { const li = t.p.locator('.scenes li'), b = await li.nth(to).boundingBox(); await li.nth(from).dragTo(li.nth(to), { targetPosition: { x: 40, y: below ? b.height - 3 : 3 } }); };
 const scenarios = {
+  async moving(dir) {
+    const relay = await startRelay(), [a, b, code] = await two(dir, relay); await a.press('Enter'); await a.type('ext. garden day'); await a.press('Enter'); await a.type('Bees.'); await a.press('Enter'); await a.type('int. cellar night'); await a.press('Enter'); await a.type('Jars.');
+    await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); await same(a, b, 'joined'); const N = ['INT. ATTIC - NIGHT', 'EXT. GARDEN - DAY', 'INT. CELLAR - NIGHT']; eq(await headings(a), N);
+    // By mouse, with undo and redo, then by keyboard
+    const was = await a.lines(); await drag(a, 2, 0, false); eq(await headings(a), [N[2], N[0], N[1]]); await same(a, b, 'dragged up'); await a.press(`${MOD}+z`); eq(await a.lines(), was); await a.press(`${MOD}+Shift+z`); eq(await headings(a), [N[2], N[0], N[1]]);
+    await drag(a, 0, 2, true); eq(await headings(a), N); await same(a, b, 'dragged down'); await a.p.locator('.scenes button').nth(1).focus(); await a.press('Alt+ArrowUp'); eq(await headings(a), [N[1], N[0], N[2]]); await a.press('Alt+ArrowDown'); eq(await headings(a), N); await a.shot('scenes');
+    // Ben is typing in a scene while Ana moves it: his cursor and words go with it
+    await same(a, b, 'before'); await click(b, 8); await b.press(END); await b.type(' Many'); await drag(a, 1, 0, false); await until(async () => (await headings(b))[0] === N[1], 'moved on b'); await b.type(' bees.'); await same(a, b, 'typing through a move'); eq((await a.lines())[1], ['action', 'Bees. Many bees.']);
+    // Apart: Ben writes in a scene that Ana moves meanwhile
+    await b.p.context().setOffline(true); await until(async () => (await link(a)).includes('Waiting'), 'apart'); await click(b, 1); await b.press(END); await b.type(' And a wasp.'); await drag(a, 0, 2, true); await a.p.waitForTimeout(100); await b.p.context().setOffline(false); await same(a, b, 'back together');
+    const l = await a.lines(); eq(l.at(-1), ['action', 'Bees. Many bees. And a wasp.']); eq(l.filter(x => x[0] === 'scene').length, 3);
+    await finish(relay, a, b);
+  },
+
+  async reading(dir) {
+    const t = await launch(dir), { p } = t; await t.fresh(); for (const l of ['int. house night', 'Rain.', 'ana: Hello there. Anyone?', 'ben: No.']) { await t.type(l); await t.press('Enter'); } await t.press('Enter'); await t.type('Silence.');
+    // This computer's own voices work (played at zero volume)
+    const real = await p.evaluate(async () => { for (let i = 0; i < 40 && !speechSynthesis.getVoices().length; i++) await new Promise(r => setTimeout(r, 50)); const v = speechSynthesis.getVoices().filter(v => v.localService), u = new SpeechSynthesisUtterance('Hi'); window.keep = u; u.volume = 0; u.voice = v[0]; const how = await Promise.race([new Promise(r => { u.onend = () => r('spoke'); u.onerror = e => r(e.error); speechSynthesis.speak(u); }), new Promise(r => setTimeout(() => r('silent'), 6000))]); return [v.length, how]; }); console.log(`  ${real[0]} voices on this computer, test voice: ${real[1]}`); assert(real[0] > 0); eq(real[1], 'spoke');
+    await p.evaluate(() => { window.said = []; speechSynthesis.speak = u => { said.push([u.text, u.voice?.voiceURI]); window.last = u; if (!window.stuck) setTimeout(() => u.onend?.(), 60); }; });
+    await click(t, 0); await p.click('[aria-label="Read aloud from this line"]'); await until(async () => (await p.evaluate(() => said.length)) >= 6 && !(await p.isVisible('.reading-bar')), 'read to the end'); const said = await p.evaluate(() => said);
+    eq(said.map(x => x[0]), ['Interior.', 'House.', 'Night.', 'Rain.', 'Hello there.', 'Anyone?', 'No.', 'Silence.']); eq(new Set([said[0][1], said[4][1], said[6][1]]).size, 3); eq(said[4][1], said[5][1]); eq(said[0][1], said[7][1]); eq(await p.locator('.reading').count(), 0);
+    // Pause, resume, typing meanwhile, own choice of voice remembered
+    await p.evaluate(() => { said.length = 0; window.stuck = true; }); await click(t, 3); await t.menu('read'); await until(async () => (await p.textContent('.reading')) === 'Hello there. Anyone?', 'marked'); await t.shot('reading'); await p.click('.reading-bar >> text=Pause'); await p.click('.reading-bar >> text=Resume'); eq(await p.evaluate(() => said.map(x => x[0])), ['Hello there.', 'Hello there.']);
+    await p.click('.reading-bar >> text=Voices'); await p.waitForSelector('dialog'); await t.shot('voices'); const pick = await p.locator('[aria-label="Voice for BEN"] option').last().getAttribute('value'); await p.selectOption('[aria-label="Voice for BEN"]', pick); await p.click('dialog .primary'); await p.waitForSelector('dialog', { state: 'detached' }); await p.evaluate(() => { window.stuck = false; last.onend(); }); await until(async () => !(await p.isVisible('.reading-bar')), 'done'); eq((await p.evaluate(() => said)).find(x => x[0] === 'No.')[1], pick);
+    await p.evaluate(() => { window.stuck = true; }); await click(t, 1); await t.menu('read'); await p.waitForSelector('.reading'); await p.click('[role=tab] >> text=Learn'); await p.click('[role=tab] >> text=Script'); eq(await p.isVisible('.reading-bar'), false); // stops when you leave
+    await t.saved(); eq((await p.evaluate(() => window.api.list()))[0].voices.BEN, pick); eq(t.errors, []); await t.app.close();
+  },
+
+  async presets(dir) {
+    // Opened by double-clicking a file, then every way out
+    const f = path.join(dir, 'My Play.fountain'); writeFileSync(f, 'Title: My Play\nAuthor: Zelda Quill\nContact: z@quill.test\n\nINT. A - DAY\n\nHi.\n\nJO\nHello.\n\nEXT. B - NIGHT\n\nBye.\n');
+    const t = await launch(path.join(dir, 'd'), null, [f]), { p } = t; await p.waitForSelector('.script'); eq(await p.inputValue('.title'), 'My Play');
+    await click(t, 1); await p.click('.top >> text=Notes'); await p.fill('.compose textarea', 'Cut this?'); await p.click('text=Add note'); await p.waitForSelector('.pin');
+    const save = async (label, more) => { const g = path.join(OUT, `preset-${label.replace(/\W+/g, '-')}.pdf`); rmSync(g, { force: true }); await t.app.evaluate(({ dialog }, g) => { dialog.showSaveDialog = async (_w, o) => { global.suggested = o.defaultPath; return { canceled: false, filePath: g }; }; }, g); await p.evaluate(() => document.querySelector('.toast')?.remove()); await p.click('.top >> text=Export'); if (label === 'PDF') { await t.shot('export-menu'); assert(await p.evaluate(() => [...document.querySelectorAll('.menu button')].every(b => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight + 1)), 'menu text spills out'); } await p.locator('.menu button', { hasText: label }).first().click(); if (more) await more(); await p.waitForSelector('.toast'); const bytes = readFileSync(g); return [await pdfText(bytes), await t.app.evaluate(() => global.suggested), bytes.toString('latin1')]; };
+    let [d, name] = await save('PDF'); eq(d[0].slice(0, 3), ['MY PLAY', 'written by', 'Zelda Quill']); const script = d[1]; assert(name.endsWith('My Play.pdf'));
+    [d, name] = await save('PDF for actors', async () => { await p.waitForSelector('dialog select'); await p.selectOption('dialog select', 'JO'); await p.click('dialog .primary'); }); assert(name.endsWith('My Play (jo).pdf')); eq(d[1].filter(x => /INT|EXT/.test(x)).map(x => x.replace(/\s/g, '')), ['1INT.A-DAY1', '2EXT.B-NIGHT2']);
+    let raw; [d, name, raw] = await save('PDF for a contest'); eq(d[0], ['MY PLAY']); eq(d[1], script); assert(!/zelda|quill/i.test(JSON.stringify(d) + raw + name));
+    [d] = await save('PDF for me'); eq(d[1], script); assert(d[2].join(' ').includes('Cut this?') && d[2].some(x => x.startsWith('p. 1')), JSON.stringify(d[2]));
+    // Another file while the app is already open
+    const g = path.join(dir, 'Other.fountain'); writeFileSync(g, 'INT. Z - DAY\n\nZed.\n'); await t.saved(); await t.app.evaluate(({ app }, g) => app.emit('open-file', { preventDefault() {} }, g), g); await until(async () => (await p.inputValue('.title')) === 'Other', 'second file');
+    eq(t.errors, []); await t.app.close();
+  },
+
   async learn(dir) {
     let t = await launch(dir), { p } = t;
     // A long script, cursor and scroll somewhere in the middle
@@ -136,7 +181,7 @@ const scenarios = {
     await t.app.close(); t = await launch(dir); p = t.p; await p.click('.card-open'); await p.waitForSelector('.script'); await p.waitForTimeout(500); eq(await p.locator('.hint').evaluateAll(e => e.map(x => x.dataset.hint)), ['no-time']);
     // From a hint, and from the toolbar, to the matching lesson
     await p.click('.hint'); await p.click('text=See the lesson'); await until(async () => (await p.textContent('.lesson h1')) === 'Headings with a piece missing', 'lesson from hint'); await p.click('[role=tab] >> text=Script');
-    for (const [b, title] of [['[data-el-button=paren]', 'Parentheticals'], ['[data-el-button=transition]', 'Transitions'], ['[data-el-button=action]', 'Action lines']]) { await until(async () => { await p.mouse.move(600, 500); await p.hover(b); await p.waitForTimeout(450); return p.locator('.tip button').count(); }, 'explanation'); if (title === 'Parentheticals') await t.shot('tooltip'); await p.hover('.tip button'); await p.waitForTimeout(400); await p.click('.tip button'); await until(async () => (await p.textContent('.lesson h1')) === title, title); await p.click('[role=tab] >> text=Script'); }
+    for (const [b, title] of [['[data-el-button=paren]', 'Parentheticals'], ['[data-el-button=transition]', 'Transitions'], ['[data-el-button=action]', 'Action lines']]) { await until(async () => { await p.mouse.move(600, 500); await p.hover(b); await p.waitForTimeout(450); return p.locator('.tip button').count(); }, 'explanation'); if (title === 'Parentheticals') await t.shot('tooltip'); await until(async () => { if (await p.evaluate(() => document.querySelector('#learn')?.hidden !== false)) { await p.mouse.move(600, 500); await p.hover(b); await p.waitForTimeout(450); await p.hover('.tip button', { timeout: 500 }); await p.waitForTimeout(400); await p.click('.tip button', { timeout: 500 }); } return (await p.textContent('.lesson h1')) === title; }, title); await p.click('[role=tab] >> text=Script'); }
     // One switch
     await p.click('[aria-label=More]'); await p.click('.menu >> text=Show hints'); await p.waitForTimeout(450); eq(await p.locator('.hint').count(), 0); await t.app.close(); t = await launch(dir); p = t.p; await p.click('.card-open'); await p.waitForSelector('.script'); await p.waitForTimeout(500); eq(await p.locator('.hint').count(), 0);
     eq(t.errors, []); await t.app.close();

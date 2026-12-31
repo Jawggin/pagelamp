@@ -8,6 +8,10 @@ import { initProseMirrorDoc, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPl
 import { Awareness } from 'y-protocols/awareness';
 import type { Format, Opened, Settings } from '../shared/api';
 import { hintDots } from './hintdots';
+import { reader, readingPlugin } from './reader';
+import { MOVE, followMoves, lineId, moveLines, movedTo, scenes } from '../shared/moves';
+import { listNotes, listPeople } from '../shared/people';
+import type { PdfExtras } from '../shared/pdf';
 import { Block, El, ELEMENTS, TIMES, TRANSITIONS, TitlePage, charactersIn, formatHeading, isBlank, locationsIn, parseCue, parseHeading, upper, Place } from '../shared/script';
 import { blocksToFountain, parsePasted } from '../shared/fountain';
 import { MERGED } from '../shared/sync';
@@ -32,13 +36,14 @@ const NAMES: Record<El, [string, string]> = {
   transition: ['Transition', 'How we move to the next scene, like CUT TO.'],
 };
 const LESSON: Record<El, string> = { scene: 'scene-headings', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
-export interface Writer { id: string; focus(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+export interface Writer { id: string; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
 export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session, practice?: (b: Block[]) => void): Writer {
   const { id } = opened.info, doc = session?.doc ?? new Y.Doc(), awareness = session?.awareness ?? new Awareness(doc);
   if (!session) Y.applyUpdate(doc, opened.state);
   let code = opened.info.code, link: Link | null = session?.link ?? null;
   const me = () => settings.me, changes = new Changes(doc, me().id, opened.seen);
+  const unfollow = followMoves(doc);
   const fragment = doc.getXmlFragment(FRAGMENT), plain = () => settings.plainMode;
 
   // ---------- saving ----------
@@ -72,8 +77,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     state: EditorState.create({
       doc: start.doc,
       plugins: [
-        ySyncPlugin(fragment, { mapping: start.mapping }), yUndoPlugin({ protectedNodes: new Set(['line']) }), // undoing my line never takes a partner's words with it
-        assistPlugin(plain), togetherPlugin(), yCursorPlugin(awareness, { cursorBuilder: cursor, selectionBuilder: (u: any) => ({ style: `background-color:${hex(u.color)}38` }) }),
+        ySyncPlugin(fragment, { mapping: start.mapping }), yUndoPlugin({ protectedNodes: new Set(['line']), trackedOrigins: [MOVE] }), // undoing my line never takes a partner's words with it
+        assistPlugin(plain), togetherPlugin(), readingPlugin(), yCursorPlugin(awareness, { cursorBuilder: cursor, selectionBuilder: (u: any) => ({ style: `background-color:${hex(u.color)}38` }) }),
         keymap({
           'Enter': cmd.enter(plain), 'Shift-Enter': cmd.softBreak, 'Tab': cmd.cycleElement(1), 'Shift-Tab': cmd.cycleElement(-1),
           'Backspace': cmd.backspace, 'Mod-Backspace': cmd.backspace, 'Delete': cmd.deleteForward, 'Mod-z': cmd.undo, 'Mod-Shift-z': cmd.redo, 'Mod-y': cmd.redo, 'Mod-b': marks.b, 'Mod-i': marks.i, 'Mod-u': marks.u,
@@ -139,6 +144,18 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const leave = () => { link?.close(); };
   addEventListener('pagehide', leave);
 
+  // If the line I am on moves, by my hand or a partner's, my cursor goes with it.
+  let held: { id: string; offset: number } | null = null;
+  const holdCaret = (tr: Y.Transaction) => { const c = tr.local && tr.origin !== MOVE ? null : cmd.current(view.state); held = c && fragment.length === view.state.doc.childCount ? { id: lineId(fragment.get(c.index) as Y.XmlElement), offset: c.offset } : null; };
+  const placeCaret = () => {
+    const was = held; held = null; if (!was || fragment.length !== view.state.doc.childCount) return;
+    const all = fragment.toArray() as Y.XmlElement[]; if (all.some(e => lineId(e) === was.id)) return;
+    const to = movedTo(doc, was.id), i = to ? all.indexOf(to) : -1; if (i < 0) return;
+    const p = cmd.posOf(view.state.doc, i) + 1; view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p + Math.min(was.offset, view.state.doc.child(i).content.size))));
+  };
+  doc.on('beforeTransaction', holdCaret); doc.on('afterTransaction', placeCaret);
+  const voice = reader(view, doc, scroller, { ...(opened.info.voices ?? {}) }, v => attempt(() => api.setVoices(id, v)));
+
   // ---------- toolbar ----------
   const elButtons = ELEMENTS.map((e, i) => btn(NAMES[e][0], `${NAMES[e][1]}  ${key(`Mod+${i + 1}`)}`, () => { cmd.setElement(e)(view.state, view.dispatch, view); view.focus(); }, { class: 'el', 'data-el-button': e, 'data-lesson': LESSON[e] }));
   const markButtons = ([['b', 'B', 'Bold'], ['i', 'I', 'Italic'], ['u', 'U', 'Underline']] as const).map(([k, l, n]) =>
@@ -184,6 +201,26 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
 
   // ---------- sidebar, footer ----------
   const sceneList = h('ol', { class: 'scenes' }), side = h('nav', { class: 'side', 'aria-label': 'Scenes' }, h('h2', {}, 'Scenes'), sceneList);
+  /** Put scene number `n` before scene number `before` (or last). Both count from 0. */
+  const moveScene = (n: number, before: number) => {
+    const all = scenes(cmd.lines(view.state.doc).map(l => l.el)), s = all[n]; if (!s || fragment.length !== view.state.doc.childCount) return;
+    voice.stop(); cmd.step(view.state);
+    const ids = moveLines(doc, s[0], s[1], all[before]?.[0] ?? fragment.length);
+    cmd.step(view.state); if (ids.size) hints?.moved(ids);
+  };
+  let dragging = -1;
+  const dropAt = (li: HTMLElement, e: DragEvent) => { const r = li.getBoundingClientRect(); return [...sceneList.children].indexOf(li) + (e.clientY > r.top + r.height / 2 ? 1 : 0); };
+  const clearDrop = () => sceneList.querySelectorAll('.drop-above,.drop-below').forEach(x => x.classList.remove('drop-above', 'drop-below'));
+  const sceneItem = (s: { i: number; text: string }, n: number, on: boolean) => {
+    const li: HTMLLIElement = h('li', { draggable: 'true',
+      ondragstart: (e: DragEvent) => { dragging = n; li.classList.add('dragging'); e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/x-scene', String(n)); },
+      ondragend: () => { dragging = -1; clearDrop(); refresh(true); },
+      ondragover: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); clearDrop(); const at = dropAt(li, e); li.classList.add(at > n ? 'drop-below' : 'drop-above'); },
+      ondrop: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); const from = dragging, at = dropAt(li, e); dragging = -1; clearDrop(); moveScene(from, at); view.focus(); } },
+      h('button', { type: 'button', class: on ? 'on' : '', 'aria-current': on ? 'true' : undefined, 'data-tip': `Click to go there, drag to move it  ${mac ? '⌥↑ ⌥↓' : 'Alt+↑ ↓'}`, onclick: () => jump(s.i),
+        onkeydown: (e: KeyboardEvent) => { if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); const to = e.key === 'ArrowUp' ? n - 1 : n + 1; if (to < 0 || to >= sceneList.children.length) return; moveScene(n, to > n ? to + 1 : to); (sceneList.children[to]?.querySelector('button') as HTMLElement | null)?.focus(); } }, upper(s.text.trim()) || 'New scene'));
+    return li;
+  };
   const count = h('span', { class: 'count' });
   const jump = (index: number) => {
     const pos = cmd.posOf(view.state.doc, index), n = view.state.doc.child(index);
@@ -207,11 +244,11 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     }
     view.focus();
   }
-  async function exportAs(f: Format) {
+  async function exportAs(f: Format, extras?: PdfExtras) {
     const script = { blocks: docBlocks(view.state.doc), titlePage: readTitlePage(doc) };
     if (!script.blocks.some(b => !isBlank(b.el, b.runs.map(r => r.t).join('')))) { toast('Write something first, then export it.'); return; }
-    const r = await attempt(() => api.exportFile(script, f));
-    if (r) toast(r.missing.length ? `Exported, but these characters are not in Courier Prime and print as “?”: ${r.missing.slice(0, 8).join(' ')}` : `Exported to ${r.path.split(/[\\/]/).pop()}`, r.missing.length > 0);
+    const r = await attempt(() => api.exportFile(script, f, extras));
+    if (r) toast(r.missing.length ? `Exported, but these characters are not in Courier Prime and print as “?”: ${r.missing.slice(0, 8).join(' ')}` : `Exported to ${r.path.split(/[\\/]/).pop()}${r.notePages ? `, with ${plural(r.notePages, 'page')} of notes at the end` : ''}`, r.missing.length > 0);
     view.focus();
   }
   async function renameCharacter() {
@@ -227,18 +264,27 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     }
     view.focus();
   }
-  const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
+  async function forActors() {
+    const who = h('select', { 'aria-label': 'Whose lines to mark' }, h('option', { value: '' }, 'Nobody'), charactersIn(cmd.lines(view.state.doc)).map(n => h('option', { value: n }, n)));
+    if (await ask('PDF for actors', [h('p', {}, 'Adds scene numbers in the margins. You can also mark one person’s lines in yellow.'), h('label', { class: 'field' }, 'Mark lines for', who)], 'Export')) await exportAs('pdf', { label: who.value ? who.value.toLowerCase() : 'actors', sceneNumbers: true, highlight: who.value || undefined });
+  }
+  const forContest = () => exportAs('pdf', { label: 'contest', anonymous: true });
+  function forMe() {
+    const l = pagesKey.getState(view.state)!.layout, all = listPeople(doc), page = (line: number) => l.pages.findIndex(p => p.lines.some(x => x.block === line)) + 1;
+    return exportAs('pdf', { label: 'my notes', notes: listNotes(doc).filter(n => !n.done).map(n => ({ page: n.line >= 0 && page(n.line) ? `p. ${page(n.line)}` : '(removed)', quote: n.line >= 0 ? view.state.doc.child(n.line).textContent : n.quote, text: n.text, by: all.find(p => p.id === n.by)?.name ?? 'Someone' })) });
+  }
+  const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'PDF for actors…', hint: 'scene numbers, marked lines', do: forActors }, { label: 'PDF for a contest', hint: 'title only, no names', do: forContest }, { label: 'PDF for me', hint: 'with open notes at the end', do: forMe }, null, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
   const theme = (t: Settings['theme'], label: string) => ({ label, checked: settings.theme === t, do: async () => { Object.assign(settings, await api.setSettings({ theme: t })); view.focus(); } });
   const toggleSide = () => { root.firstElementChild!.classList.toggle('no-side'); view.focus(); };
 
   root.replaceChildren(h('div', { class: practice ? 'write practice' : 'write' },
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
       h('label', { class: 'switch', 'data-tip': 'Type “jake: who’s there?” or “int. kitchen night” and press Enter' }, plainSwitch, 'Plain typing'),
-      undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
+      voice.button, undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
       btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
-    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, findBar, scroller), extras.panel),
+    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status)));
 
   // ---------- keep the controls and the script telling the same story ----------
@@ -269,12 +315,12 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     if (c.el === 'transition') cuts.forEach(b => b.classList.toggle('on', upper(c.text.trim()) === b.dataset.cut));
     markButtons.forEach((b, i) => { const m = [schema.marks.strong, schema.marks.em, schema.marks.underline][i], s = state.selection; b.classList.toggle('on', s.empty ? !!m.isInSet(state.storedMarks ?? s.$from.marks()) : state.doc.rangeHasMark(s.from, s.to, m)); });
     if (force || lastDoc !== state.doc || lastIndex !== c.index) {
-      const scenes = all.map((l, i) => ({ ...l, i })).filter(l => l.el === 'scene');
-      const here = scenes.filter(s => s.i <= c.index).pop()?.i;
-      const k = JSON.stringify([scenes, here]);
-      if (sceneList.dataset.k !== k) {
+      const heads = all.map((l, i) => ({ ...l, i })).filter(l => l.el === 'scene');
+      const here = heads.filter(s => s.i <= c.index).pop()?.i;
+      const k = JSON.stringify([heads, here]);
+      if (sceneList.dataset.k !== k && dragging < 0) {
         sceneList.dataset.k = k;
-        sceneList.replaceChildren(...scenes.map(s => h('li', {}, h('button', { type: 'button', class: s.i === here ? 'on' : '', 'aria-current': s.i === here ? 'true' : undefined, onmousedown: (e: Event) => e.preventDefault(), onclick: () => jump(s.i) }, upper(s.text.trim()) || 'New scene'))));
+        sceneList.replaceChildren(...heads.map((s, n) => sceneItem(s, n, s.i === here)));
         sceneList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
       }
     }
@@ -301,7 +347,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
 
   const commit = () => { if (document.activeElement === title) title.blur(); };
   return {
-    id, focus: () => view.focus(),
+    id, focus: () => view.focus(), quiet: () => voice.stop(),
     merge: state => { Y.applyUpdate(doc, state, MERGED); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
@@ -317,12 +363,16 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'titlepage': titlePage(); return true;
         case 'rename-character': renameCharacter(); return true;
         case 'export-pdf': exportAs('pdf'); return true;
+        case 'export-actors': forActors(); return true;
+        case 'export-contest': forContest(); return true;
+        case 'export-personal': forMe(); return true;
+        case 'read': voice.button.click(); return true;
         case 'export-fdx': exportAs('fdx'); return true;
         case 'export-fountain': exportAs('fountain'); return true;
       }
       return false;
     },
     flush: async () => { commit(); await saveNow(); },
-    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

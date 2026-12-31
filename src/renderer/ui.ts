@@ -23,6 +23,7 @@ export const btn = (label: string | Node, tip: string, onclick: (e: MouseEvent) 
 
 const PATHS: Record<string, string> = {
   back: 'M10 3 5 8l5 5', undo: 'M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6', redo: 'm10 3 3 3-3 3m3-3H6.5a3.5 3.5 0 0 0 0 7H10',
+  sound: 'M3 6v4h2.5L9 13V3L5.5 6zM11.5 5.5a3.5 3.5 0 0 1 0 5M13 3.5a6.3 6.3 0 0 1 0 9',
   find: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10Zm3.6-1.4L14 14', more: 'M3 8h.01M8 8h.01M13 8h.01', close: 'm4 4 8 8M12 4l-8 8', up: 'm4 10 4-4 4 4', down: 'm4 6 4 4 4-4', side: 'M2.5 3.5h11v9h-11zM6.5 3.5v9',
 };
 export function icon(n: string) {
@@ -46,7 +47,7 @@ export function menu(anchor: HTMLElement, items: (Item | null)[]) {
   const again = openFor === anchor; closeOpen?.(); if (again) return;
   const back = document.activeElement as HTMLElement | null;
   const el = h('div', { class: 'menu', role: 'menu' }, items.map(i => i
-    ? h('button', { role: 'menuitem', type: 'button', class: i.danger ? 'danger' : '', onclick: () => { close(); i.do(); } }, h('span', { class: 'tick' }, i.checked ? '✓' : ''), i.label, i.hint && h('span', { class: 'hint' }, i.hint))
+    ? h('button', { role: 'menuitem', type: 'button', class: i.danger ? 'danger' : '', onclick: () => { close(); i.do(); } }, h('span', { class: 'tick' }, i.checked ? '✓' : ''), i.label, i.hint && h('span', { class: 'menu-note' }, i.hint))
     : h('hr')));
   document.body.append(el);
   const r = anchor.getBoundingClientRect();

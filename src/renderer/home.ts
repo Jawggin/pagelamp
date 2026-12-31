@@ -33,8 +33,8 @@ export async function home(root: HTMLElement, open: (id: string) => void, create
       shown.length ? h('ul', { class: 'cards' }, shown.map(card)) : h('div', { class: 'none' }, h('p', {}, 'Nothing here yet.'), h('button', { type: 'button', class: 'primary big', onclick: create }, 'Write your first script')),
       !showTrash && trash.length > 0 && h('button', { type: 'button', class: 'quiet trash-link', onclick: () => { showTrash = true; again(); } }, `Trash (${trash.length})`))));
 }
-export async function importScript(open: (id: string) => void, here?: { id: string; merge(s: Uint8Array): void }) {
-  const r = await attempt(() => api.importFile()); if (!r) return;
+export async function importScript(open: (id: string) => void, here?: { id: string; merge(s: Uint8Array): void }, get = api.importFile) {
+  const r = await attempt(() => get()); if (!r) return;
   if (r.merged) {
     if (here?.id === r.info.id) here.merge(r.merged); else open(r.info.id);
     toast('Your co-writer’s changes are in.'); return;

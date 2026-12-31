@@ -1,8 +1,10 @@
+import type { PdfExtras } from './pdf';
 import type { Script } from './script';
-export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[] }
+export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[]; voices?: Record<string, string> }
 export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; learned: string[] }
 export type Format = 'pdf' | 'fountain' | 'fdx';
 export interface Opened { info: ScriptInfo; state: Uint8Array; recovered?: boolean; seen?: Uint8Array }
+export interface Imported { info: ScriptInfo; skipped: number; merged?: Uint8Array }
 export interface Api {
   app: { name: string; platform: string; id: string; relays?: string[] };
   list(): Promise<ScriptInfo[]>;
@@ -17,14 +19,16 @@ export interface Api {
   deleteForever(id: string): Promise<void>;
   backups(id: string): Promise<string[]>;
   openBackup(id: string, date: string): Promise<ScriptInfo>;
-  importFile(): Promise<{ info: ScriptInfo; skipped: number; merged?: Uint8Array } | null>;
+  importFile(): Promise<Imported | null>;
+  takeFile(): Promise<Imported | null>;
   exportMergeFile(title: string, doc: string, state: Uint8Array): Promise<string | null>;
   setCode(id: string, code: string | null): Promise<void>;
   joins(): Promise<string[]>;
   setJoin(code: string, on: boolean): Promise<void>;
   finishJoin(code: string, state: Uint8Array): Promise<Opened>;
   copy(text: string): Promise<void>;
-  exportFile(script: Script, format: Format): Promise<{ path: string; missing: string[] } | null>;
+  exportFile(script: Script, format: Format, extras?: PdfExtras): Promise<{ path: string; missing: string[]; notePages: number } | null>;
+  setVoices(id: string, voices: Record<string, string>): Promise<void>;
   getSettings(): Promise<Settings>;
   setSettings(s: Partial<Settings>): Promise<Settings>;
   onMenu(f: (cmd: string) => void): void;

@@ -8,7 +8,7 @@ import type { Format, Settings } from '../shared/api';
 import { block, type Script } from '../shared/script';
 import { parseFountain, toFountain } from '../shared/fountain';
 import { parseFdx, toFdx } from '../shared/fdx';
-import { toPdf } from '../shared/pdf';
+import { type PdfExtras, toPdf } from '../shared/pdf';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
 import { Library, writeSafely } from './library';
 
@@ -32,7 +32,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', (_e, argv, cwd) => { const f = argv.slice(1).find(a => OPENS.test(a)); if (f) offer(path.resolve(cwd, f)); if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(start);
 }
 
@@ -127,6 +127,7 @@ function handle(name: string, f: (...a: any[]) => unknown) {
 }
 handle('list', () => library.list());
 handle('create', async (s?: Script) => library.open((await library.add(s?.blocks?.length ? s : { blocks: [block('scene')], titlePage: { title: 'Untitled script' } })).id));
+handle('setVoices', (id: string, v: Record<string, string>) => library.setVoices(id, v));
 handle('setDismissed', (id: string, keys: string[]) => library.setDismissed(id, keys));
 handle('open', (id: string) => library.open(id));
 handle('save', (id: string, state: Uint8Array, i: { title: string; pages: number }) => library.save(id, state, i));
@@ -153,8 +154,9 @@ handle('setSettings', async (s: Partial<Settings>) => {
 });
 handle('importFile', async () => {
   const r = await dialog.showOpenDialog(win!, { title: 'Import a script', properties: ['openFile'], filters: [{ name: 'Scripts', extensions: [config.fileExtension, 'fountain', 'fdx', 'txt', 'spmd'] }] });
-  if (r.canceled || !r.filePaths[0]) return null;
-  const f = r.filePaths[0];
+  return r.canceled || !r.filePaths[0] ? null : importPath(r.filePaths[0]);
+});
+async function importPath(f: string) {
   if ((await fs.stat(f)).size > 20e6) throw new Error('That file is too big to be a script.');
   const bytes = new Uint8Array(await fs.readFile(f));
   if (isMergeFile(bytes)) { const { state } = readMergeFile(bytes); return { info: await library.receive(state), skipped: 0, merged: state }; }
@@ -164,7 +166,14 @@ handle('importFile', async () => {
   if (!s.blocks.length) throw new Error('No script text was found in that file.');
   s.titlePage.title = s.titlePage.title.replace(/\s*\n\s*/g, ' ') || path.basename(f).replace(/\.[^.]+$/, '');
   return { info: await library.add(s), skipped: s.skipped };
-});
+}
+// Script files opened from the desktop: a double-click, or a drop on the app's icon.
+let waitingFile: string | null = null;
+const OPENS = new RegExp(`\\.(${config.fileExtension}|fdx|fountain)$`, 'i');
+const offer = (f: string | undefined) => { if (!f || !OPENS.test(f)) return; waitingFile = path.resolve(f); if (win) win.webContents.send('menu', 'open-file'); else if (app.isReady()) openWindow(); };
+app.on('open-file', (e, f) => { e.preventDefault(); offer(f); });
+offer(process.argv.slice(1).find(a => OPENS.test(a)));
+handle('takeFile', async () => { const f = waitingFile; waitingFile = null; return f ? importPath(f) : null; });
 const fileName = (t: string) => (t || 'Untitled script').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 100) || 'Script';
 handle('exportMergeFile', async (title: string, doc: string, state: Uint8Array) => {
   const r = await dialog.showSaveDialog(win!, { title: 'Save a script file for your co-writer', defaultPath: path.join(app.getPath('documents'), `${fileName(title)}.${config.fileExtension}`), filters: [{ name: `${config.name} script`, extensions: [config.fileExtension] }] });
@@ -178,21 +187,21 @@ const setJoin = async (code: string, on: boolean) => { joins = [...joins.filter(
 handle('setJoin', setJoin);
 handle('finishJoin', async (code: string, state: Uint8Array) => { const i = await library.receive(state, code); await setJoin(code, false); return library.open(i.id); });
 handle('copy', (t: string) => clipboard.writeText(String(t)));
-handle('exportFile', async (s: Script, format: Format) => {
+handle('exportFile', async (s: Script, format: Format, extras: PdfExtras = {}) => {
   const kind = { pdf: 'PDF', fountain: 'Fountain', fdx: 'Final Draft' }[format];
   if (!kind) throw new Error('Unknown format');
   const name = fileName(s.titlePage.title);
-  const r = await dialog.showSaveDialog(win!, { title: `Export ${kind}`, defaultPath: path.join(app.getPath('documents'), `${name}.${format}`), filters: [{ name: kind, extensions: [format] }] });
+  const r = await dialog.showSaveDialog(win!, { title: `Export ${kind}`, defaultPath: path.join(app.getPath('documents'), `${name}${extras.label ? ` (${extras.label})` : ''}.${format}`), filters: [{ name: kind, extensions: [format] }] });
   if (r.canceled || !r.filePath) return null;
-  let missing: string[] = [];
+  let missing: string[] = [], notePages = 0;
   if (format === 'pdf') {
     const font = async (n: string) => new Uint8Array(await fs.readFile(path.join(ROOT, 'dist', 'renderer', 'fonts', `CourierPrime-${n}.ttf`)));
     const [regular, bold, italic, boldItalic] = await Promise.all(['Regular', 'Bold', 'Italic', 'BoldItalic'].map(font));
-    const pdf = await toPdf(s, { regular, bold, italic, boldItalic }, config.name);
-    missing = pdf.missing;
+    const pdf = await toPdf(s, { regular, bold, italic, boldItalic }, config.name, extras);
+    missing = pdf.missing; notePages = pdf.notePages;
     await writeSafely(r.filePath, pdf.bytes);
   } else await writeSafely(r.filePath, format === 'fdx' ? toFdx(s) : toFountain(s));
-  return { path: r.filePath, missing };
+  return { path: r.filePath, missing, notePages };
 });
 
 // ---------- menu ----------
@@ -204,11 +213,11 @@ function buildMenu() {
     { label: 'File', submenu: [
       item('New Script', 'new', 'CmdOrCtrl+N'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
       item('Share…', 'share'), item('Join a Script…', 'join'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
-      item('Title Page…', 'titlepage'), item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
+      item('Title Page…', 'titlepage'), item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
-      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Rename Character…', 'rename-character')] },
+      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character')] },
     { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Hints', 'hints'), { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
   ]));

@@ -36,5 +36,7 @@ export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { 
   }
   const refresh = () => { clearTimeout(timer); timer = window.setTimeout(draw, 250); };
   refresh();
-  return { refresh, stop: () => { clearTimeout(timer); close(); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', esc, true); } };
+  /** Lines get new names when they move; dismissed hints follow. */
+  const moved = (ids: Map<string, string>) => { for (const k of [...o.dismissed]) { const [kind, ...id] = k.split(':'), to = ids.get(id.join(':')); if (to) o.dismiss(`${kind}:${to}`); } };
+  return { refresh, moved, stop: () => { clearTimeout(timer); close(); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', esc, true); } };
 }

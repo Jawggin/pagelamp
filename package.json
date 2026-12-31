@@ -8,11 +8,13 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && electron .",
     "test": "vitest run",
-    "e2e": "node scripts/build.mjs && node tests/e2e.mjs"
+    "e2e": "node scripts/build.mjs && node tests/e2e.mjs",
+    "package": "node scripts/build.mjs && electron-builder --mac --win --config electron-builder.config.cjs --publish never"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.66.1",
@@ -34,5 +36,6 @@
     "y-prosemirror": "^1.3.7",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
-  }
+  },
+  "author": "Pagelamp"
 }

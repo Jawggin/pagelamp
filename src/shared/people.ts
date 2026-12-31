@@ -1,6 +1,7 @@
 // Who is who, notes pinned to lines, and who changed what. All of it lives in the shared document.
 import * as Y from 'yjs';
 import { FRAGMENT } from './ydoc';
+import { lineId, lineText, moves } from './moves';
 import { CATCH_UP, MERGED } from './sync';
 
 export interface Me { id: string; name: string }
@@ -61,14 +62,14 @@ export function listNotes(d: Y.Doc): Note[] {
     return -1;
   };
   return [...notes(d).entries()].map(([id, m]) => {
-    let line = where(m.get('pin'));
+    let line = where(m.get('pin')); if (line < 0 && m.get('was')) line = where(m.get('was'));
     if (line < 0 && m.get('quote')) { const same = all.map((e, i) => i).filter(i => plainText(all[i]).slice(0, 80) === m.get('quote')); if (same.length === 1) line = same[0]; }
     return { id, text: String(m.get('text') ?? ''), by: m.get('by'), to: m.get('to') ?? '', at: Number(m.get('at')) || 0, done: !!m.get('done'), quote: String(m.get('quote') ?? ''), line };
   }).sort((a, b) => (a.line < 0 ? 1 : b.line < 0 ? -1 : a.line - b.line) || a.at - b.at);
 }
 
 // ---------- what changed while we were apart ----------
-export interface Changed { line: number; from: number; to: number; by: Person | undefined; kind: 'text' | 'type' }
+export interface Changed { line: number; from: number; to: number; by: Person | undefined; kind: 'text' | 'type' | 'moved' }
 export interface Removed { line: number; at: number; text: string }
 type Ranges = Map<number, [number, number][]>;
 
@@ -85,9 +86,10 @@ export class Changes {
     for (const [c, n] of tr.afterState) this.add(c, tr.beforeState.get(c) ?? 0, n);
     const root = this.doc.getXmlFragment(FRAGMENT);
     const inScript = (i: Y.Item | null) => { for (let p: any = i?.parent; p; p = p._item?.parent) if (p === root) return true; return false; };
+    const moved = new Set([...moves(this.doc).values()].map(m => m.from)), left = (i: Y.Item | null) => { for (; i; i = (i.parent as Y.AbstractType<any>)._item) if (moved.has(`${i.id.client}:${i.id.clock}`)) return true; return false; };
     const spots = new Map<Y.Item | Y.AbstractType<any>, { text: string; pos: Y.RelativePosition }>();
     Y.iterateDeletedStructs(tr, tr.deleteSet, s => {
-      if (!(s instanceof Y.Item) || s.id.clock >= (tr.beforeState.get(s.id.client) ?? 0) || !(s.content instanceof Y.ContentString) || !inScript(s)) return;
+      if (!(s instanceof Y.Item) || s.id.clock >= (tr.beforeState.get(s.id.client) ?? 0) || !(s.content instanceof Y.ContentString) || !inScript(s) || left(s)) return;
       // Climb to the nearest place that still exists, so the mark has somewhere to sit.
       let item: Y.Item = s, parent = s.parent as Y.AbstractType<any>;
       while (parent._item?.deleted) { item = parent._item; parent = item.parent as Y.AbstractType<any>; }
@@ -109,7 +111,13 @@ export class Changes {
     const all = kids(this.doc), who = new Map(listPeople(this.doc).map(p => [p.id, p])), owner = clients(this.doc);
     const theirs = (c: number) => owner.get(String(c)) !== this.me;
     const parts = (i: Y.Item) => (this.ranges.get(i.id.client) ?? []).map(([a, b]) => [Math.max(a - i.id.clock, 0), Math.min(b - i.id.clock, i.length)]).filter(([a, b]) => b > a);
+    const shifted = moves(this.doc);
     all.forEach((e, line) => {
+      const m = shifted.get(lineId(e)), id = e._item!.id;
+      if (m && lineText(e) === m.text) { // the same words in a new place: say so once, at the heading
+        if (e.getAttribute('el') === 'scene' && theirs(id.client) && m.text && parts(e._item!).length) changed.push({ line, from: 0, to: m.text.length, by: who.get(owner.get(String(id.client)) ?? ''), kind: 'moved' });
+        return;
+      }
       let at = 0;
       for (const t of e.toArray()) if (t instanceof Y.XmlText) for (let i = t._start; i; i = i.right) {
         if (i.deleted || !(i.content instanceof Y.ContentString)) continue;

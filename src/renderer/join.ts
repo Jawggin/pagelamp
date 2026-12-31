@@ -29,5 +29,5 @@ export function waitToJoin(root: HTMLElement, code: string, settings: Settings, 
   root.replaceChildren(h('div', { class: 'home' }, h('div', { class: 'drag' }), h('main', { class: 'waiting' }, h('h1', {}, 'Joining a script'), state, extra,
     h('div', { class: 'row' }, h('button', { type: 'button', onclick: home }, 'Back to my scripts'), h('button', { type: 'button', class: 'quiet danger', onclick: async () => { await api.setJoin(code, false); home(); } }, 'Cancel joining')))));
   check();
-  return { id: '', focus: () => {}, menu: () => false, merge: () => {}, flush: async () => {}, close: async () => { doc.off('update', check); await link.close(); awareness.destroy(); doc.destroy(); } };
+  return { id: '', focus: () => {}, quiet: () => {}, menu: () => false, merge: () => {}, flush: async () => {}, close: async () => { doc.off('update', check); await link.close(); awareness.destroy(); doc.destroy(); } };
 }

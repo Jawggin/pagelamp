@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import type { Opened, ScriptInfo } from '../shared/api';
 import type { Script } from '../shared/script';
 import { layout } from '../shared/layout';
+import { followMoves } from '../shared/moves';
 import * as ydoc from '../shared/ydoc';
 
 const KEEP = 10;
@@ -88,6 +89,7 @@ export class Library {
     if (mine) return this.inOrder(mine.id, async () => {
       const { trashedAt: _, ...info } = await this.info(mine.id), here = (await this.read(mine.id)).doc;
       const seen = info.seen ?? Buffer.from(Y.encodeStateVector(here)).toString('base64');
+      followMoves(here);
       Y.applyUpdate(here, state);
       const now = ydoc.readScript(here);
       await this.backup(mine.id);
@@ -151,6 +153,9 @@ export class Library {
   }
   async setDismissed(id: string, keys: string[]) {
     return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), dismissed: keys.map(String).slice(-500) }); });
+  }
+  async setVoices(id: string, voices: Record<string, string>) {
+    return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), voices }); });
   }
   async setTrashed(id: string, on: boolean) {
     return this.inOrder(id, async () => { const { trashedAt: _, ...i } = await this.info(id); await this.writeInfo(on ? { ...i, trashedAt: this.now().getTime() } : i); });

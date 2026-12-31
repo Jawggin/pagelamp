@@ -40,7 +40,7 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
     if (view.isDestroyed || doc.getXmlFragment(FRAGMENT).length !== view.state.doc.childCount) return;
     const all = listPeople(doc), notes = listNotes(doc), open = notes.filter(n => !n.done), done = notes.filter(n => n.done), { changed, removed } = changes.find();
     // highlights
-    const size = view.state.doc.content.size, decos = changed.map(c => { const p = posOf(view.state.doc, c.line) + 1; return Decoration.inline(Math.min(p + c.from, size), Math.min(p + c.to, size), { class: 'changed', style: `--who:${c.by?.color ?? '#c2410c'}`, title: `${c.kind === 'type' ? 'Line type changed' : 'Written'} by ${who(c.by)}` }); });
+    const size = view.state.doc.content.size, decos = changed.map(c => { const p = posOf(view.state.doc, c.line) + 1; return Decoration.inline(Math.min(p + c.from, size), Math.min(p + c.to, size), { class: 'changed', style: `--who:${c.by?.color ?? '#c2410c'}`, title: `${{ type: 'Line type changed', text: 'Written', moved: 'Scene moved here' }[c.kind]} by ${who(c.by)}` }); });
     if (decos.length || key.getState(view.state) !== DecorationSet.empty) view.dispatch(view.state.tr.setMeta(key, decos.length ? DecorationSet.create(view.state.doc, decos) : DecorationSet.empty));
     // pins and removed marks
     const box = sheet.getBoundingClientRect(), pins: HTMLElement[] = [], byLine = new Map<number, Note[]>();
