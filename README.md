@@ -20,3 +20,7 @@ How to open the installers on another computer: [INSTALL.md](INSTALL.md).
 - **Moving scenes:** Yjs has no real move, so `src/shared/moves.ts` records each one and carries over words a partner wrote in the old place.
 - **Test the packaged app:** `APP=/path/to/Pagelamp.app/Contents/MacOS/Pagelamp node tests/e2e.mjs lifecycle`
 - **After a major Electron upgrade:** run `node scripts/line-breaks.mjs`, then `npm run e2e -- wrapping`.
+
+## License
+
+[MIT](LICENSE). The bundled Courier Prime font has its own license, the [SIL Open Font License](assets/fonts/OFL.txt).
