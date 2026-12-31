@@ -6,7 +6,7 @@ export type Format = 'pdf' | 'fountain' | 'fdx';
 export interface Opened { info: ScriptInfo; state: Uint8Array; recovered?: boolean; seen?: Uint8Array }
 export interface Imported { info: ScriptInfo; skipped: number; merged?: Uint8Array }
 export interface Api {
-  app: { name: string; platform: string; id: string; relays?: string[] };
+  app: { name: string; platform: string; id: string; version: string; relays?: string[] };
   list(): Promise<ScriptInfo[]>;
   create(s?: Script): Promise<Opened>;
   setDismissed(id: string, keys: string[]): Promise<void>;
@@ -27,6 +27,10 @@ export interface Api {
   setJoin(code: string, on: boolean): Promise<void>;
   finishJoin(code: string, state: Uint8Array): Promise<Opened>;
   copy(text: string): Promise<void>;
+  checkUpdate(): Promise<{ version: string } | null>;
+  installUpdate(): Promise<boolean>;
+  openUpdatePage(): Promise<void>;
+  onUpdateProgress(f: (percent: number) => void): void;
   exportFile(script: Script, format: Format, extras?: PdfExtras): Promise<{ path: string; missing: string[]; notePages: number } | null>;
   setVoices(id: string, voices: Record<string, string>): Promise<void>;
   getSettings(): Promise<Settings>;

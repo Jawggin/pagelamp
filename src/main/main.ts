@@ -10,6 +10,7 @@ import { parseFountain, toFountain } from '../shared/fountain';
 import { parseFdx, toFdx } from '../shared/fdx';
 import { type PdfExtras, toPdf } from '../shared/pdf';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
+import { type Update, download, pickUpdate, startWindows, swapMac, unpackMac } from './updater';
 import { Library, writeSafely } from './library';
 
 app.setName(config.name);
@@ -78,7 +79,7 @@ function openWindow() {
     titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 14, y: 12 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f1efea',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true, backgroundThrottling: false,
-      additionalArguments: [`--app-name=${encodeURIComponent(config.name)}`, `--app-id=${config.id}`, ...(relays ? [relays] : [])] },
+      additionalArguments: [`--app-name=${encodeURIComponent(config.name)}`, `--app-id=${config.id}`, `--app-version=${app.getVersion()}`, ...(relays ? [relays] : [])] },
   });
   win = w;
   w.once('ready-to-show', () => w.show());
@@ -188,6 +189,42 @@ handle('joins', () => joins);
 const setJoin = async (code: string, on: boolean) => { joins = [...joins.filter(c => c !== code), ...(on ? [code] : [])]; await writeSafely(joinsFile(), JSON.stringify(joins)); };
 handle('setJoin', setJoin);
 handle('finishJoin', async (code: string, state: Uint8Array) => { const i = await library.receive(state, code); await setJoin(code, false); return library.open(i.id); });
+// ---------- updates ----------
+// Tests can point this at a server on this computer, and nowhere else.
+const feed = /^--update-feed=(http:\/\/localhost:\d+)$/.exec(process.argv.find(a => a.startsWith('--update-feed=')) ?? '')?.[1];
+const RELEASES = `https://github.com/${config.repo}/releases`;
+let update: Update | null = null, updating = false;
+handle('checkUpdate', async () => {
+  if (!feed && !app.isPackaged) return null;
+  const r = await fetch(feed ? `${feed}/latest` : `https://api.github.com/repos/${config.repo}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'desktop-app' }, signal: AbortSignal.timeout(10000) }).catch(() => null);
+  if (!r?.ok) throw new Error('Could not check for updates. Try again when you are online.');
+  update = pickUpdate(await r.json(), app.getVersion(), { name: config.name, platform: process.platform, arch: process.arch, from: feed ? `${feed}/download` : `${RELEASES}/download` });
+  return update && { version: update.version };
+});
+handle('openUpdatePage', () => shell.openExternal(`${RELEASES}/latest`));
+handle('installUpdate', async () => {
+  if (!update || !win || updating) return false;
+  const u = update, w = win, bundle = /^(.*?\.app)\/Contents\/MacOS\//.exec(process.execPath)?.[1];
+  if (!u.file || (mac && !app.isPackaged)) { await shell.openExternal(`${RELEASES}/latest`); throw new Error('This version has to be installed by hand. Its page is open in your browser.'); }
+  updating = true;
+  const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'update-'));
+  try {
+    let last = -1;
+    const file = await download(u.file, dir, n => { if (n !== last) { last = n; w.webContents.send('update-progress', n); } });
+    let fresh = '';
+    if (mac) {
+      fresh = await unpackMac(file, dir, config.name, config.id, u.version);
+      // Opened straight from the disk image, or somewhere this account cannot change
+      const can = bundle && !bundle.startsWith('/Volumes/') && !bundle.includes('/AppTranslocation/') && await fs.access(path.dirname(bundle), 2).then(() => true, () => false);
+      if (!can) throw new Error(`Move ${config.name} into your Applications folder first, then update.`);
+    }
+    if (!(await flush(w))) throw new Error('Your latest changes could not be saved, so the update was stopped.');
+    if (mac) swapMac(fresh, bundle!, dir, process.argv.slice(1).filter(a => a.startsWith('--data-dir=')));
+    else await startWindows(file).catch(async () => { if (await shell.openPath(file)) throw new Error('The setup file could not be opened.'); });
+    setTimeout(() => app.quit(), 300);
+    return true;
+  } catch (e) { updating = false; await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); throw e; }
+});
 handle('copy', (t: string) => clipboard.writeText(String(t)));
 handle('exportFile', async (s: Script, format: Format, extras: PdfExtras = {}) => {
   const kind = { pdf: 'PDF', fountain: 'Fountain', fdx: 'Final Draft' }[format];
@@ -222,5 +259,6 @@ function buildMenu() {
       { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character')] },
     { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Hints', 'hints'), { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
+    { role: 'help', submenu: [item('Check for Updates…', 'update')] },
   ]));
 }

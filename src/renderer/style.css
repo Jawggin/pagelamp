@@ -175,3 +175,6 @@ dialog h2 { margin: 0 0 14px; font-size: 16px; } dialog form { display: grid; ga
 
 .guide { margin-top: 24px; } .guide h2 { font-size: 15px; margin: 0 0 6px; } .guide button { display: grid; grid-template-columns: 1fr 1.3fr; gap: 20px; width: 100%; text-align: left; white-space: normal; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 10px 6px; line-height: 1.4; font-size: 14px; } .guide button span:last-child { color: var(--soft); }
 @container (max-width: 560px) { .guide button { grid-template-columns: 1fr; gap: 2px; } }
+
+.strip { position: relative; } .update { position: absolute; right: 12px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; padding: 4px 12px; -webkit-app-region: no-drag; } .update:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); } .update:disabled { opacity: .8; }
+.linkish { border: 0; background: none !important; padding: 0; text-decoration: underline; color: var(--accent); }

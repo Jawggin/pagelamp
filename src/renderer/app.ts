@@ -6,6 +6,7 @@ import { Writer, write } from './write';
 import type { Opened } from '../shared/api';
 import type { Script } from '../shared/script';
 import { learnView } from './learn';
+import { updateButton } from './update';
 import { h, nav } from './ui';
 
 const root = document.getElementById('app')!;
@@ -14,7 +15,8 @@ if (mac) document.body.classList.add('mac');
 const over = h('div', { id: 'learn', hidden: true });
 const tab = (name: string, on: boolean) => h('button', { type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false', onmousedown: (e: Event) => e.preventDefault(), onclick: () => showLearn(name === 'Learn') }, name);
 const scriptTab = tab('Script', true), learnTab = tab('Learn', false);
-root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Script or Learn' }, scriptTab, learnTab))); root.after(over);
+const updates = updateButton();
+root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Script or Learn' }, scriptTab, learnTab), updates.button)); root.after(over);
 let learn: ReturnType<typeof learnView> | null = null;
 async function showLearn(on: boolean, lesson?: string) {
   if (on && !learn) learn = learnView(over, await api.getSettings(), s => { showLearn(false); create(s); });
@@ -57,6 +59,7 @@ async function join(code?: string) {
 
 const openWaiting = () => importScript(open, writer ?? undefined, api.takeFile);
 api.onMenu(c => {
+  if (c === 'update') { updates.look(true); return; }
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
   if (!over.hidden) { if (['undo', 'redo', 'find'].includes(c)) { learn!.menu(c); return; } showLearn(false); }
   if (writer?.menu(c)) return;

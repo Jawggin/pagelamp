@@ -1,5 +1,6 @@
 {
   "name": "Pagelamp",
   "id": "com.pagelamp.app",
-  "fileExtension": "pagelamp"
+  "fileExtension": "pagelamp",
+  "repo": "Jawggin/pagelamp"
 }
