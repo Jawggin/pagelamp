@@ -7,7 +7,8 @@ import * as Y from 'yjs';
 import { initProseMirrorDoc, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin } from 'y-prosemirror';
 import { Awareness } from 'y-protocols/awareness';
 import type { Format, Opened, Settings } from '../shared/api';
-import { El, ELEMENTS, TIMES, TRANSITIONS, TitlePage, charactersIn, formatHeading, isBlank, locationsIn, parseCue, parseHeading, upper, Place } from '../shared/script';
+import { hintDots } from './hintdots';
+import { Block, El, ELEMENTS, TIMES, TRANSITIONS, TitlePage, charactersIn, formatHeading, isBlank, locationsIn, parseCue, parseHeading, upper, Place } from '../shared/script';
 import { blocksToFountain, parsePasted } from '../shared/fountain';
 import { MERGED } from '../shared/sync';
 import { Changes, introduce, person, signEdits } from '../shared/people';
@@ -30,9 +31,10 @@ const NAMES: Record<El, [string, string]> = {
   paren: ['Parenthetical', 'A short note on how a line is said, like (whispering).'],
   transition: ['Transition', 'How we move to the next scene, like CUT TO.'],
 };
-export interface Writer { id: string; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+const LESSON: Record<El, string> = { scene: 'scene-headings', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
+export interface Writer { id: string; focus(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
-export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session): Writer {
+export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session, practice?: (b: Block[]) => void): Writer {
   const { id } = opened.info, doc = session?.doc ?? new Y.Doc(), awareness = session?.awareness ?? new Awareness(doc);
   if (!session) Y.applyUpdate(doc, opened.state);
   let code = opened.info.code, link: Link | null = session?.link ?? null;
@@ -43,6 +45,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const status = h('span', { class: 'status', role: 'status' }, 'Saved');
   let dirty = false, timer = 0, since = 0, busy: Promise<void> | null = null;
   const saveNow = async (): Promise<void> => {
+    if (practice) { dirty = false; return; } // a practice page has nowhere to save to
     clearTimeout(timer);
     if (busy) { await busy.catch(() => {}); if (!dirty) return; return saveNow(); }
     if (!dirty) return;
@@ -64,7 +67,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const mount = h('div', { class: 'sheet' }), scroller = h('div', { class: 'scroller' }, mount);
   const marks = { b: toggleMark(schema.marks.strong), i: toggleMark(schema.marks.em), u: toggleMark(schema.marks.underline) };
   const start = initProseMirrorDoc(fragment, schema);
-  let extras: ReturnType<typeof together> | undefined;
+  let extras: ReturnType<typeof together> | undefined, hints: ReturnType<typeof hintDots> | undefined;
   const view: EditorView = new EditorView(mount, {
     state: EditorState.create({
       doc: start.doc,
@@ -99,11 +102,14 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       else v.dispatch(v.state.tr.insertText(text.replace(/\s*\n\s*/g, ' ')).scrollIntoView());
       return true;
     },
-    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); refresh(); extras?.line(); if (tr.docChanged) extras?.refresh(); },
+    dispatchTransaction(tr) { if (view.isDestroyed) return; view.updateState(view.state.apply(tr)); refresh(); extras?.line(); if (tr.docChanged) extras?.refresh(); if (tr.docChanged || tr.selectionSet) hints?.refresh(); },
   });
 
   // ---------- writing together ----------
   extras = together(view, doc, mount, me, changes, i => jump(i));
+  const dismissed = new Set(opened.info.dismissed ?? []);
+  const setHints = async (on: boolean) => { settings.hints = on; hints?.refresh(); await attempt(() => api.setSettings({ hints: on })); toast(on ? 'Hints are on.' : 'Hints are off. Turn them back on under ⋯.'); };
+  if (!practice) hints = hintDots(view, doc, mount, { on: () => settings.hints, dismissed, dismiss: k => { dismissed.add(k); attempt(() => api.setDismissed(id, [...dismissed])); }, allOff: () => setHints(false) });
   const shareButton = h('button', { type: 'button', class: 'share-button', onmousedown: (e: Event) => e.preventDefault(), onclick: () => share() }, 'Share');
   let wasWith = '';
   const showLink = () => {
@@ -134,29 +140,31 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   addEventListener('pagehide', leave);
 
   // ---------- toolbar ----------
-  const elButtons = ELEMENTS.map((e, i) => btn(NAMES[e][0], `${NAMES[e][1]}  ${key(`Mod+${i + 1}`)}`, () => { cmd.setElement(e)(view.state, view.dispatch, view); view.focus(); }, { class: 'el', 'data-el-button': e }));
+  const elButtons = ELEMENTS.map((e, i) => btn(NAMES[e][0], `${NAMES[e][1]}  ${key(`Mod+${i + 1}`)}`, () => { cmd.setElement(e)(view.state, view.dispatch, view); view.focus(); }, { class: 'el', 'data-el-button': e, 'data-lesson': LESSON[e] }));
   const markButtons = ([['b', 'B', 'Bold'], ['i', 'I', 'Italic'], ['u', 'U', 'Underline']] as const).map(([k, l, n]) =>
     btn(l, `${n}  ${key('Mod+' + l)}`, () => { marks[k](view.state, view.dispatch); view.focus(); }, { class: 'mark mark-' + k, 'aria-label': n }));
   const heading = () => parseHeading(cmd.current(view.state).text);
   const setHeading = (part: object) => { const c = cmd.current(view.state); if (c.el === 'scene') cmd.setLineText(view, c.index, formatHeading({ ...heading(), ...part })); };
   const endOfLine = () => { const c = cmd.current(view.state); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, c.pos + c.node.nodeSize - 1)).scrollIntoView()); view.focus(); };
 
-  const places = (['INT', 'EXT', 'INT/EXT'] as Place[]).map(p => btn(p, p === 'INT' ? 'Inside' : p === 'EXT' ? 'Outside' : 'Both, like someone in a doorway or a car', () => { cmd.step(view.state); setHeading({ place: p }); if (heading().location) endOfLine(); else locationBox.focus(); }, { class: 'seg', 'aria-label': p }));
-  const locationList = h('datalist', { id: 'locations' });
-  const locationBox = h('input', { type: 'text', class: 'location', list: 'locations', placeholder: 'Where?', 'aria-label': 'Location', spellcheck: 'false', autocomplete: 'off',
+  const places = (['INT', 'EXT', 'INT/EXT'] as Place[]).map(p => btn(p, p === 'INT' ? 'Inside' : p === 'EXT' ? 'Outside' : 'Both, like someone in a doorway or a car', () => { cmd.step(view.state); setHeading({ place: p }); if (heading().location) endOfLine(); else locationBox.focus(); }, { class: 'seg', 'aria-label': p, 'data-lesson': 'scene-headings' }));
+  const listId = `locations-${id || 'practice'}`;
+  const locationList = h('datalist', { id: listId });
+  const locationBox = h('input', { type: 'text', class: 'location', list: listId, placeholder: 'Where?', 'aria-label': 'Location', spellcheck: 'false', autocomplete: 'off',
     oninput: () => setHeading({ location: locationBox.value }), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); endOfLine(); } }, onblur: () => refresh() });
-  const timeBox = h('select', { 'aria-label': 'Time of day', 'data-tip': 'When does it happen?', onchange: () => { cmd.step(view.state); setHeading({ time: timeBox.value }); endOfLine(); } });
-  const whoBox = h('select', { class: 'who', 'aria-label': "Who's talking", 'data-tip': "Who's talking? Changes this line only.", onchange: async () => {
+  const timeBox = h('select', { 'aria-label': 'Time of day', 'data-tip': 'When does it happen?', 'data-lesson': 'scene-headings', onchange: () => { cmd.step(view.state); setHeading({ time: timeBox.value }); endOfLine(); } });
+  const whoBox = h('select', { class: 'who', 'aria-label': "Who's talking", 'data-tip': "Who's talking? Changes this line only.", 'data-lesson': 'names-and-dialogue', onchange: async () => {
     let name: string | null = whoBox.value;
     if (name === '+') { name = await askText('New character', '', 'Add', 'Name'); if (!name) { refresh(true); view.focus(); return; } }
     if (name) cmd.setSpeaker(view, parseCue(name).name);
     view.focus();
   } });
-  const ext = ([['V.O.', 'Voice over: we hear them, but they are not in the scene'], ['O.S.', 'Off screen: they are nearby, but we cannot see them']] as const).map(([x, t]) => btn(x, t, () => { cmd.step(view.state); cmd.toggleExtension(view, x); view.focus(); }, { class: 'seg', 'aria-label': x }));
-  const cuts = TRANSITIONS.map(t => btn(t.replace(/[:.]$/, ''), '', () => { const c = cmd.current(view.state); cmd.step(view.state); cmd.setLineText(view, c.index, t); endOfLine(); }, { class: 'seg', 'data-cut': t }));
+  const ext = ([['V.O.', 'Voice over: we hear them, but they are not in the scene'], ['O.S.', 'Off screen: they are nearby, but we cannot see them']] as const).map(([x, t]) => btn(x, t, () => { cmd.step(view.state); cmd.toggleExtension(view, x); view.focus(); }, { class: 'seg', 'aria-label': x, 'data-lesson': 'voices' }));
+  const CUTS: Record<string, string> = { 'CUT TO:': 'An ordinary cut to the next scene', 'SMASH CUT TO:': 'A sudden, jarring cut, often for shock or a joke', 'DISSOLVE TO:': 'One picture melts into the next, often to show time passing', 'FADE OUT.': 'The picture goes to black, usually at the end' };
+  const cuts = TRANSITIONS.map(t => btn(t.replace(/[:.]$/, ''), CUTS[t], () => { const c = cmd.current(view.state); cmd.step(view.state); cmd.setLineText(view, c.index, t); endOfLine(); }, { class: 'seg', 'data-cut': t, 'data-lesson': 'transitions' }));
   const groups: Partial<Record<El, HTMLElement>> = {
     scene: h('div', { class: 'context' }, h('div', { class: 'segs' }, places), locationBox, locationList, timeBox),
-    character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => renameCharacter(), { class: 'quiet' })),
+    character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => renameCharacter(), { class: 'quiet', 'data-lesson': 'same-names' })),
     transition: h('div', { class: 'context' }, h('div', { class: 'segs' }, cuts)),
   };
   const context = h('div', { class: 'context-slot' }, Object.values(groups));
@@ -223,12 +231,12 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const theme = (t: Settings['theme'], label: string) => ({ label, checked: settings.theme === t, do: async () => { Object.assign(settings, await api.setSettings({ theme: t })); view.focus(); } });
   const toggleSide = () => { root.firstElementChild!.classList.toggle('no-side'); view.focus(); };
 
-  root.replaceChildren(h('div', { class: 'write' },
+  root.replaceChildren(h('div', { class: practice ? 'write practice' : 'write' },
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
       h('label', { class: 'switch', 'data-tip': 'Type “jake: who’s there?” or “int. kitchen night” and press Enter' }, plainSwitch, 'Plain typing'),
       undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, findBar, scroller), extras.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status)));
@@ -273,7 +281,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     if (force || lastDoc !== state.doc) {
       const l = pagesKey.getState(state)!.layout, t = readTitlePage(doc);
       count.textContent = `${plural(l.count, 'page')}${t.include ? ' + title page' : ''}${l.minutes ? ` · about ${plural(l.minutes, 'minute')}` : ''}`;
-      document.title = t.title || api.app.name;
+      if (!practice) document.title = t.title || api.app.name;
+      practice?.(docBlocks(state.doc));
       if (!findBar.hidden && findBox.value) { const f = assistKey.getState(state)!.find; findCount.textContent = f.hits.length ? `${f.at + 1} of ${f.hits.length}` : 'Not found'; }
     }
     lastDoc = state.doc; lastIndex = c.index;
@@ -292,7 +301,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
 
   const commit = () => { if (document.activeElement === title) title.blur(); };
   return {
-    id,
+    id, focus: () => view.focus(),
     merge: state => { Y.applyUpdate(doc, state, MERGED); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
@@ -302,6 +311,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'undo': if (typing) document.execCommand('undo'); else cmd.undo(view.state); return true;
         case 'redo': if (typing) document.execCommand('redo'); else cmd.redo(view.state); return true;
         case 'find': openFind(); return true;
+        case 'hints': setHints(!settings.hints); return true;
         case 'share': share(); return true;
         case 'export-merge': sendFile(); return true;
         case 'titlepage': titlePage(); return true;
@@ -313,6 +323,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); },
-    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

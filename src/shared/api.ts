@@ -1,12 +1,13 @@
 import type { Script } from './script';
-export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string }
-export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string } }
+export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[] }
+export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; learned: string[] }
 export type Format = 'pdf' | 'fountain' | 'fdx';
 export interface Opened { info: ScriptInfo; state: Uint8Array; recovered?: boolean; seen?: Uint8Array }
 export interface Api {
   app: { name: string; platform: string; id: string; relays?: string[] };
   list(): Promise<ScriptInfo[]>;
-  create(): Promise<Opened>;
+  create(s?: Script): Promise<Opened>;
+  setDismissed(id: string, keys: string[]): Promise<void>;
   open(id: string): Promise<Opened>;
   save(id: string, state: Uint8Array, info: { title: string; pages: number }): Promise<void>;
   rename(id: string, title: string): Promise<void>;

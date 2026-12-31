@@ -20,7 +20,7 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
   const text = h('textarea', { rows: 3, placeholder: 'Write a note about this line', 'aria-label': 'Note', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add(); } if (e.key === 'Escape') view.focus(); } });
   const to = h('select', { 'aria-label': 'Who is it for?' }), on = h('div', { class: 'quote' }), list = h('div', { class: 'note-list' });
   const panel = h('aside', { class: 'notes', hidden: true, 'aria-label': 'Notes' }, h('h2', {}, 'Notes'), h('div', { class: 'compose' }, on, text, h('div', { class: 'row' }, to, h('button', { type: 'button', class: 'primary', onclick: () => add() }, 'Add note'))), list);
-  const button = btn('Notes', 'Pin a note to a line, for yourself or your co-writer', () => toggle());
+  const button = btn('Notes', 'Pin a note to a line, for yourself or your co-writer', () => toggle(), { 'data-lesson': 'leave-notes' });
   let showDone = false, timer = 0, step = -1, places: number[] = [];
 
   function toggle(open = !!panel.hidden) { panel.hidden = !open; button.classList.toggle('on', open); if (open) { refresh(); text.focus(); } else view.focus(); }

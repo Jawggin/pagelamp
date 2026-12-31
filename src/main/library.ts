@@ -149,6 +149,9 @@ export class Library {
     s.titlePage.title = `${s.titlePage.title || 'Untitled script'} copy`;
     return this.add(s);
   }
+  async setDismissed(id: string, keys: string[]) {
+    return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), dismissed: keys.map(String).slice(-500) }); });
+  }
   async setTrashed(id: string, on: boolean) {
     return this.inOrder(id, async () => { const { trashedAt: _, ...i } = await this.info(id); await this.writeInfo(on ? { ...i, trashedAt: this.now().getTime() } : i); });
   }

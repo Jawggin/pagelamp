@@ -24,7 +24,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 let win: BrowserWindow | null = null;
 let library: Library;
-let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' } };
+let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' }, hints: true, learned: [] };
 const relays = process.argv.find(a => a.startsWith('--relays='));
 let joins: string[] = [];
 const joinsFile = () => path.join(app.getPath('userData'), 'joins.json');
@@ -42,6 +42,8 @@ async function start() {
     const s = JSON.parse(await fs.readFile(settingsFile(), 'utf8'));
     if (['system', 'light', 'dark'].includes(s.theme)) settings.theme = s.theme;
     if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
+    if (typeof s.hints === 'boolean') settings.hints = s.hints;
+    if (Array.isArray(s.learned)) settings.learned = s.learned.map(String);
     if (typeof s.me?.id === 'string') settings.me = { id: s.me.id, name: String(s.me.name ?? '') };
   } catch { /* first run */ }
   if (!settings.me.id) { settings.me.id = randomUUID(); await writeSafely(settingsFile(), JSON.stringify(settings, null, 2)); }
@@ -72,7 +74,7 @@ app.on('before-quit', () => { quitting = true; });
 function openWindow() {
   const w = new BrowserWindow({
     width: 1240, height: 860, minWidth: 760, minHeight: 500, show: false, title: config.name,
-    titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 16, y: 18 },
+    titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 14, y: 12 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f1efea',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true, backgroundThrottling: false,
       additionalArguments: [`--app-name=${encodeURIComponent(config.name)}`, `--app-id=${config.id}`, ...(relays ? [relays] : [])] },
@@ -124,7 +126,8 @@ function handle(name: string, f: (...a: any[]) => unknown) {
   });
 }
 handle('list', () => library.list());
-handle('create', async () => library.open((await library.add({ blocks: [block('scene')], titlePage: { title: 'Untitled script' } })).id));
+handle('create', async (s?: Script) => library.open((await library.add(s?.blocks?.length ? s : { blocks: [block('scene')], titlePage: { title: 'Untitled script' } })).id));
+handle('setDismissed', (id: string, keys: string[]) => library.setDismissed(id, keys));
 handle('open', (id: string) => library.open(id));
 handle('save', (id: string, state: Uint8Array, i: { title: string; pages: number }) => library.save(id, state, i));
 handle('rename', (id: string, t: string) => library.rename(id, String(t)));
@@ -142,6 +145,8 @@ handle('getSettings', () => settings);
 handle('setSettings', async (s: Partial<Settings>) => {
   if (s.theme && ['system', 'light', 'dark'].includes(s.theme)) nativeTheme.themeSource = settings.theme = s.theme;
   if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
+  if (typeof s.hints === 'boolean') settings.hints = s.hints;
+  if (Array.isArray(s.learned)) settings.learned = s.learned.map(String).slice(0, 500);
   if (typeof s.me?.name === 'string') settings.me.name = s.me.name.trim().slice(0, 40);
   await writeSafely(settingsFile(), JSON.stringify(settings, null, 2));
   return settings;
@@ -204,7 +209,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
       { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Rename Character…', 'rename-character')] },
-    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
+    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Hints', 'hints'), { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
   ]));
 }

@@ -5,7 +5,7 @@ const arg = (n: string) => process.argv.find(a => a.startsWith(`--${n}=`))?.slic
 const name = decodeURIComponent(arg('app-name') ?? '');
 const api: Api = {
   app: { name, platform: process.platform, id: arg('app-id') ?? 'app', relays: arg('relays')?.split(',') },
-  list: call('list'), create: call('create'), open: call('open'), save: call('save'), rename: call('rename'), duplicate: call('duplicate'),
+  list: call('list'), create: call('create'), setDismissed: call('setDismissed'), open: call('open'), save: call('save'), rename: call('rename'), duplicate: call('duplicate'),
   trash: call('trash'), restore: call('restore'), deleteForever: call('deleteForever'), backups: call('backups'), openBackup: call('openBackup'),
   exportMergeFile: call('exportMergeFile'), setCode: call('setCode'), joins: call('joins'), setJoin: call('setJoin'), finishJoin: call('finishJoin'), copy: call('copy'),
   importFile: call('importFile'), exportFile: call('exportFile'), getSettings: call('getSettings'), setSettings: call('setSettings'),

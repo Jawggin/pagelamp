@@ -4,9 +4,26 @@ import { waitToJoin } from './join';
 import { joinDialog } from './share';
 import { Writer, write } from './write';
 import type { Opened } from '../shared/api';
+import type { Script } from '../shared/script';
+import { learnView } from './learn';
+import { h, nav } from './ui';
 
 const root = document.getElementById('app')!;
 if (mac) document.body.classList.add('mac');
+// Two sides, Script and Learn. Learn lies over the script, which stays exactly as it was underneath.
+const over = h('div', { id: 'learn', hidden: true });
+const tab = (name: string, on: boolean) => h('button', { type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false', onmousedown: (e: Event) => e.preventDefault(), onclick: () => showLearn(name === 'Learn') }, name);
+const scriptTab = tab('Script', true), learnTab = tab('Learn', false);
+root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Script or Learn' }, scriptTab, learnTab))); root.after(over);
+let learn: ReturnType<typeof learnView> | null = null;
+async function showLearn(on: boolean, lesson?: string) {
+  if (on && !learn) learn = learnView(over, await api.getSettings(), s => { showLearn(false); create(s); });
+  if (on && lesson) learn!.open(lesson);
+  over.hidden = !on; root.inert = on;
+  scriptTab.setAttribute('aria-selected', String(!on)); learnTab.setAttribute('aria-selected', String(on));
+  if (on) learn!.focus(); else writer?.focus();
+}
+nav.lesson = id => showLearn(true, id);
 let writer: Writer | null = null, moving = false;
 
 /** Leave the current screen only once everything on it is saved. */
@@ -18,14 +35,14 @@ async function go(next: () => Promise<void>) {
   finally { moving = false; }
 }
 const receive = () => importScript(open, writer ?? undefined);
-const drawHome = () => home(root, open, create, join, receive);
+const drawHome = () => home(root, open, () => create(), join, receive);
 const showHome = () => go(drawHome);
 const show = async (get: () => Promise<Opened>) => {
   const o = await attempt(get);
   if (o) writer = write(root, o, await api.getSettings(), showHome); else await drawHome();
 };
 const open = (id: string) => void go(() => show(() => api.open(id)));
-const create = () => void go(() => show(() => api.create()));
+const create = (s?: Script) => void go(() => show(() => api.create(s)));
 
 async function join(code?: string) {
   const settings = await api.getSettings(), c = code ?? (await joinDialog(settings)); if (!c) return;
@@ -38,6 +55,8 @@ async function join(code?: string) {
 }
 
 api.onMenu(c => {
+  if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
+  if (!over.hidden) { if (['undo', 'redo', 'find'].includes(c)) { learn!.menu(c); return; } showLearn(false); }
   if (writer?.menu(c)) return;
   if (c === 'new') create(); else if (c === 'home') showHome(); else if (c === 'import') receive(); else if (c === 'join') join();
   else if (c === 'undo' || c === 'redo') document.execCommand(c);

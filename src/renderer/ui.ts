@@ -72,12 +72,12 @@ export function ask(title: string, body: (Kid | Kid[])[], ok: string, extra = ''
       h('div', { class: 'dialog-buttons' }, h('button', { type: 'button', onclick: () => d.close('') }, 'Cancel'), h('button', { type: 'submit', class: 'primary' }, ok)));
     const d = h('dialog', { class: extra, 'aria-label': title, onclose: () => { done(d.returnValue === 'ok'); d.remove(); } }, form);
     document.body.append(d); d.showModal();
-    (d.querySelector('[autofocus],input,select') as HTMLElement | null)?.focus();
+    const first = d.querySelector('[autofocus],input,select') as HTMLElement | null;
+    first?.focus(); if (first instanceof HTMLInputElement && first.type === 'text') first.select();
   });
 }
 export async function askText(title: string, value: string, ok: string, placeholder = '') {
   const input = h('input', { type: 'text', value, placeholder, 'aria-label': title, required: true, maxlength: 200 });
-  setTimeout(() => input.select());
   return (await ask(title, [input], ok)) && input.value.trim() ? input.value.trim() : null;
 }
 export function ago(t: number) {
@@ -87,3 +87,23 @@ export function ago(t: number) {
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+// ---------- explanations on hover, with a way into the matching lesson ----------
+export const nav = { lesson: (_id: string) => {} };
+let tip: HTMLElement | null = null, tipFor: Element | null = null, tipTimer = 0;
+const hideTip = () => { clearTimeout(tipTimer); tip?.remove(); tip = null; tipFor = null; };
+document.addEventListener('mouseover', e => {
+  const over = e.target as Element, on = over.closest?.('[data-tip]') ?? null;
+  clearTimeout(tipTimer);
+  if (tip && (tip.contains(over) || on === tipFor)) return;
+  tipTimer = window.setTimeout(() => {
+    hideTip(); if (!on?.isConnected) return;
+    const lesson = on.closest('.practice') ? null : on.getAttribute('data-lesson'); // no wandering off mid-practice
+    tip = h('div', { class: 'tip', role: 'tooltip' }, on.getAttribute('data-tip'), lesson && h('button', { type: 'button', onmousedown: (x: Event) => x.preventDefault(), onclick: () => { hideTip(); nav.lesson(lesson); } }, 'See the lesson'));
+    tipFor = on; document.body.append(tip);
+    const r = on.getBoundingClientRect(); tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8))}px`; tip.style.top = `${r.bottom + 6}px`;
+  }, on ? 350 : 250);
+});
+document.addEventListener('mousedown', e => { if (!tip?.contains(e.target as Node)) hideTip(); }, true);
+document.addEventListener('keydown', hideTip, true);
+document.documentElement.addEventListener('mouseleave', hideTip);

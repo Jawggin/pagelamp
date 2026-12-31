@@ -89,6 +89,59 @@ async function two(dir, relay) {
 const finish = async (relay, ...ts) => { for (const t of ts) eq(t.errors.filter(e => !/ERR_|WebSocket/.test(e)), []); await Promise.all(ts.map(t => t.app.close())); relay.close(); };
 
 const scenarios = {
+  async learn(dir) {
+    let t = await launch(dir), { p } = t;
+    // A long script, cursor and scroll somewhere in the middle
+    const f = path.join(dir, 'x.fountain'); writeFileSync(f, Array.from({ length: 30 }, (_, i) => `INT. ROOM ${i} - DAY\n\nThing ${i} happens here.\n\nJAKE\nLine ${i}.\n`).join('\n')); await t.openFrom(f); await p.click('text=Import'); await p.waitForSelector('.script'); await t.saved();
+    await p.click('.scenes li:nth-child(17) button'); await p.waitForTimeout(150);
+    const lines = () => p.evaluate(() => [...document.querySelectorAll('#app .script > p')].map(e => e.textContent)), where = () => p.evaluate(() => { const s = getSelection(), r = document.querySelector('#app .scroller'); return [r.scrollTop, s.anchorNode?.textContent, s.anchorOffset, document.activeElement.className.includes('script')]; });
+    const before = await lines(), spot = await where(); assert(spot[0] > 1000 && spot[3]);
+    const file = async () => { const d = (await p.evaluate(() => window.api.list()))[0]; return [d.updated, d.pages, d.title]; }, saved = await file();
+    await p.click('[role=tab] >> text=Learn'); await p.waitForSelector('.lesson h1'); await t.shot('learn');
+    await t.type('nothing should reach the script'); await p.click('[role=tab] >> text=Script'); eq(await where(), spot); eq(await lines(), before);
+    // Practice: fix a broken heading, format only
+    await p.click('[role=tab] >> text=Learn'); eq(await p.textContent('.progress'), '0 of 22 lessons done. Take them in any order.');
+    await p.click('.lessons >> text=Scene headings'); await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); eq(await p.locator('.checks .ok').count(), 0);
+    await t.type('int. moon base'); eq(await p.locator('.checks .ok').count(), 2); await t.type(' - night'); await until(async () => (await p.textContent('.verdict')).includes('looks right'), 'verdict'); await t.shot('practice');
+    await t.press(`${MOD}+z`); await t.menu('undo'); eq(await lines(), before); // undo stays on the practice page
+    await p.click('text=Start over'); eq(await p.locator('.checks .ok').count(), 0); await t.menu('export-merge').catch(() => {}); // a script command from the menu goes back to the script
+    await until(async () => p.evaluate(() => document.querySelector('#learn').hidden), 'back on script'); eq(await lines(), before); eq(await file(), saved); eq((await p.evaluate(() => window.api.list())).length, 1);
+    // Every lesson opens, fits, and its practice page works
+    await p.click('[role=tab] >> text=Learn');
+    const n = await p.locator('.lessons ul button').count(); eq(n, 26); // 22 lessons, 4 scenes
+    for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i < 22) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
+    // Example scene, notes lined up and not overlapping, then a copy of my own
+    await p.click('.lessons >> text=Lane Six'); await p.waitForTimeout(200); await t.shot('example');
+    const tops = await p.evaluate(() => [...document.querySelectorAll('.margin li')].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })); for (let i = 1; i < tops.length; i++) assert(tops[i][0] >= tops[i - 1][1], 'notes overlap');
+    await p.click('text=Open a copy'); await until(async () => (await p.inputValue('.title')) === 'Lane Six (my copy)', 'copy'); await click(t, 1); await t.press(END); await t.type(' Mine now.'); await t.saved(); assert(await p.evaluate(() => document.querySelector('#learn').hidden));
+    await p.click('[role=tab] >> text=Learn'); assert(!(await p.textContent('.sample-text')).includes('Mine now')); eq((await p.evaluate(() => window.api.list())).length, 2);
+    // Progress survives a restart
+    await p.click('.lessons >> text=Say less'); await p.click('text=Mark as done'); await p.waitForTimeout(150); await t.app.close(); eq(t.errors, []);
+    t = await launch(dir); p = t.p; await p.click('[role=tab] >> text=Learn'); assert.match(await p.textContent('.progress'), /^2 of 22/); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 640)); await p.waitForTimeout(200); await t.shot('learn-narrow');
+    for (let i = 0; i < 26; i++) { await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} is cut off in a small window`); }
+    eq(t.errors, []); await t.app.close();
+  },
+
+  async hints(dir) {
+    let t = await launch(dir), { p } = t; await t.fresh();
+    const dots = () => p.locator('.hint').evaluateAll(e => e.map(x => x.dataset.hint)), settle = () => p.waitForTimeout(450);
+    await t.type('int. cellar'); await settle(); eq(await dots(), []); // never on the line being typed
+    await t.press('Enter'); await settle(); eq(await dots(), ['no-time']);
+    await t.type('She counts the jars on the shelf and there is one more than there was yesterday. '.repeat(4)); await t.press('Enter'); await settle(); eq(await dots(), ['no-time', 'long-action']);
+    const was = await t.lines(); await p.click('[data-hint=no-time]'); await p.waitForSelector('.hint-card'); await t.shot('hint'); await p.keyboard.press('Escape'); await t.type('Still typing.'); eq((await t.lines()).slice(0, 2), was.slice(0, 2)); eq((await t.lines()).at(-1)[1], 'Still typing.');
+    // Fixing it makes it go; dismissing keeps it gone, even after lines move and a restart
+    await click(t, 0); await t.press(END); await p.selectOption('[aria-label="Time of day"]', 'NIGHT'); await click(t, 2); await settle(); eq(await dots(), ['long-action']);
+    await p.click('[data-hint=long-action]'); await p.click('text=Dismiss'); await settle(); eq(await dots(), []);
+    await click(t, 0); await t.press(END, 'Enter'); await t.type('A new line above.'); await t.press('Enter'); await t.type('ext. garden'); await t.press('Enter'); await settle(); eq(await dots(), ['no-time']); await t.saved();
+    await t.app.close(); t = await launch(dir); p = t.p; await p.click('.card-open'); await p.waitForSelector('.script'); await p.waitForTimeout(500); eq(await p.locator('.hint').evaluateAll(e => e.map(x => x.dataset.hint)), ['no-time']);
+    // From a hint, and from the toolbar, to the matching lesson
+    await p.click('.hint'); await p.click('text=See the lesson'); await until(async () => (await p.textContent('.lesson h1')) === 'Headings with a piece missing', 'lesson from hint'); await p.click('[role=tab] >> text=Script');
+    for (const [b, title] of [['[data-el-button=paren]', 'Parentheticals'], ['[data-el-button=transition]', 'Transitions'], ['[data-el-button=action]', 'Action lines']]) { await until(async () => { await p.mouse.move(600, 500); await p.hover(b); await p.waitForTimeout(450); return p.locator('.tip button').count(); }, 'explanation'); if (title === 'Parentheticals') await t.shot('tooltip'); await p.hover('.tip button'); await p.waitForTimeout(400); await p.click('.tip button'); await until(async () => (await p.textContent('.lesson h1')) === title, title); await p.click('[role=tab] >> text=Script'); }
+    // One switch
+    await p.click('[aria-label=More]'); await p.click('.menu >> text=Show hints'); await p.waitForTimeout(450); eq(await p.locator('.hint').count(), 0); await t.app.close(); t = await launch(dir); p = t.p; await p.click('.card-open'); await p.waitForSelector('.script'); await p.waitForTimeout(500); eq(await p.locator('.hint').count(), 0);
+    eq(t.errors, []); await t.app.close();
+  },
+
   async public(dir) {
     const none = { url: undefined, close() {} }, [a, b, code] = await two(dir, none), t0 = Date.now(); await join(b, code, 'Ben'); await b.p.waitForSelector('.script', { timeout: 40000 }); console.log(`  joined over public relays in ${Date.now() - t0} ms`);
     await until(async () => (await link(a)).includes('Connected with Ben'), 'connected'); await click(b, 1); await b.press(END); await b.type(' Hello from Ben.'); await same(a, b, 'typing');
