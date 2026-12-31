@@ -27,7 +27,7 @@ import { docBlocks, fromBlock, schema, toBlock } from './schema';
 import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
 import { assistKey, assistPlugin, clearFind, find } from './assist';
-import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, nav, plural, toast } from './ui';
+import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, nav, plural, toast, toggleHidden } from './ui';
 
 const NAMES: Record<El, [string, string]> = {
   scene: ['Scene', 'Use it when the place or the time changes.'],
@@ -314,7 +314,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       h('label', { class: 'switch', 'data-tip': 'Type “jake: who’s there?” or “int. kitchen night” and press Enter' }, plainSwitch, 'Plain typing'),
       voice.button, undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', e => menu(e.currentTarget as HTMLElement, [{ label: 'When to use what', do: () => nav.lesson('guide') }, null, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]), { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'When to use what', do: () => nav.lesson('guide') }, null, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status)));

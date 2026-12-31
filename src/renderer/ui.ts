@@ -109,3 +109,9 @@ document.addEventListener('mouseover', e => {
 document.addEventListener('mousedown', e => { if (!tip?.contains(e.target as Node)) hideTip(); }, true);
 document.addEventListener('keydown', hideTip, true);
 document.documentElement.addEventListener('mouseleave', hideTip);
+
+/** On this computer only. It asks the system to hide the window; it cannot stop a camera, or a co-writer's own screenshots. */
+export async function toggleHidden() {
+  const on = !(await api.getSettings()).hidden; if ((await attempt(() => api.setSettings({ hidden: on }))) === undefined) return;
+  toast(on ? `Most screenshots and screen sharing on this computer will leave ${api.app.name} out. It is not a guarantee.` : `${api.app.name} shows up in screenshots and screen sharing again.`);
+}

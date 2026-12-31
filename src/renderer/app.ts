@@ -8,7 +8,7 @@ import type { Opened } from '../shared/api';
 import type { Script } from '../shared/script';
 import { learnView } from './learn';
 import { updateButton } from './update';
-import { h, nav } from './ui';
+import { h, nav, toggleHidden } from './ui';
 
 const root = document.getElementById('app')!;
 if (mac) document.body.classList.add('mac');
@@ -62,6 +62,7 @@ const openWaiting = () => importScript(open, writer ?? undefined, api.takeFile);
 api.onMenu(c => {
   if (c === 'update') { updates.look(true); return; }
   if (c === 'friends') { if (!document.querySelector('dialog[open]')) friends?.show(); return; }
+  if (c === 'hidden') { toggleHidden(); return; }
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
   if (!over.hidden) { if (['undo', 'redo', 'find'].includes(c)) { learn!.menu(c); return; } showLearn(false); }
   if (writer?.menu(c)) return;

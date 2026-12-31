@@ -24,7 +24,7 @@ export function reader(view: EditorView, doc: Y.Doc, scroller: HTMLElement, voic
 
   const people = () => charactersIn(lines(view.state.doc));
   const recast = () => { cast = assignVoices(people(), all(), navigator.language, voices); };
-  function quiet() { turn++; held = null; synth.cancel(); }
+  function quiet() { clearTimeout(patience); turn++; held = null; synth.cancel(); }
   function mark(line: number) {
     const d = view.state.doc, p = line >= 0 ? posOf(d, line) : 0;
     view.dispatch(view.state.tr.setMeta(key, line < 0 ? DecorationSet.empty : DecorationSet.create(d, [Decoration.node(p, p + d.child(line).nodeSize, { class: 'reading' })])));
@@ -32,7 +32,11 @@ export function reader(view: EditorView, doc: Y.Doc, scroller: HTMLElement, voic
     const r = (view.nodeDOM(p) as HTMLElement).getBoundingClientRect(), s = scroller.getBoundingClientRect();
     if (r.top < s.top + 40 || r.bottom > s.bottom - 80) scroller.scrollTop += r.top - s.top - s.height / 3;
   }
-  function start() {
+  let starting = false, patience = 0;
+  async function start() {
+    if (starting) return; starting = true;
+    for (let i = 0; i < 40 && !all().length; i++) await new Promise(r => setTimeout(r, 75)); // the list can take a moment to load
+    starting = false; if (view.isDestroyed || state !== 'off') return;
     recast();
     if (!cast.size) { toast('This computer has no voices installed. You can add some in its speech or accessibility settings.', true); return; }
     at = root()[current(view.state).index]; part = 0; state = 'on'; bar.hidden = false; pause.textContent = 'Pause'; button.classList.add('on'); say();
@@ -51,7 +55,9 @@ export function reader(view: EditorView, doc: Y.Doc, scroller: HTMLElement, voic
     at = kids[i]; if (!cast.has(what.who)) recast();
     const v = cast.get(what.who), voice = all().find(x => x.voiceURI === v?.uri), mine = ++turn, u = new SpeechSynthesisUtterance(bits[part]);
     if (voice) { u.voice = voice; u.lang = voice.lang; } u.pitch = v?.pitch ?? 1; u.rate = rate;
-    u.onend = () => { if (mine === turn) { part++; say(); } };
+    // Far longer than the words could take: the computer's sound is not answering.
+    clearTimeout(patience); patience = window.setTimeout(() => { if (mine !== turn) return; stop(); toast('The computer’s voice is not responding. Its sound may be busy in another app. Try again in a moment.', true); }, 8000 + bits[part].length * 200);
+    u.onend = () => { if (mine === turn) { clearTimeout(patience); part++; say(); } };
     u.onerror = e => { if (mine !== turn) return; if (e.error === 'interrupted' || e.error === 'canceled') { hold(); return; } stop(); toast('The voice stopped working. Try another one under Voices.', true); };
     held = u; mark(i); now.textContent = `${speaker(what.who)}${voice ? ` · ${voice.name.replace(/\s*\(.*\)$/, '')}` : ''}`; synth.speak(u);
   }

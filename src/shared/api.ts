@@ -2,7 +2,7 @@ import type { PdfExtras } from './pdf';
 import type { Book } from './friends';
 import type { Script } from './script';
 export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[]; voices?: Record<string, string> }
-export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; muted: string[]; learned: string[] }
+export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; /** Ask the system to leave the window out of screenshots and screen sharing. */ hidden: boolean; muted: string[]; learned: string[] }
 export type Format = 'pdf' | 'fountain' | 'fdx';
 export interface Opened { info: ScriptInfo; state: Uint8Array; recovered?: boolean; seen?: Uint8Array }
 export interface Imported { info: ScriptInfo; skipped: number; merged?: Uint8Array }

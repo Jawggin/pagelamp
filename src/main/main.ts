@@ -26,7 +26,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 let win: BrowserWindow | null = null;
 let library: Library;
-let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' }, hints: true, muted: [], learned: [] };
+let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' }, hints: true, hidden: false, muted: [], learned: [] };
 const relays = process.argv.find(a => a.startsWith('--relays='));
 let joins: string[] = [];
 const joinsFile = () => path.join(app.getPath('userData'), 'joins.json');
@@ -45,6 +45,7 @@ async function start() {
     if (['system', 'light', 'dark'].includes(s.theme)) settings.theme = s.theme;
     if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
     if (typeof s.hints === 'boolean') settings.hints = s.hints;
+    if (typeof s.hidden === 'boolean') settings.hidden = s.hidden;
     if (Array.isArray(s.learned)) settings.learned = s.learned.map(String);
     if (Array.isArray(s.muted)) settings.muted = s.muted.map(String);
     if (typeof s.me?.id === 'string') settings.me = { id: s.me.id, name: String(s.me.name ?? '') };
@@ -83,6 +84,7 @@ function openWindow() {
       additionalArguments: [`--app-name=${encodeURIComponent(config.name)}`, `--app-id=${config.id}`, `--app-version=${app.getVersion()}`, ...(relays ? [relays] : [])] },
   });
   win = w;
+  w.setContentProtection(settings.hidden); // before it is first shown
   w.once('ready-to-show', () => w.show());
   w.loadURL(ORIGIN + '/index.html');
   // Nothing closes until the last words are on disk.
@@ -150,6 +152,7 @@ handle('setSettings', async (s: Partial<Settings>) => {
   if (s.theme && ['system', 'light', 'dark'].includes(s.theme)) nativeTheme.themeSource = settings.theme = s.theme;
   if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
   if (typeof s.hints === 'boolean') settings.hints = s.hints;
+  if (typeof s.hidden === 'boolean') { settings.hidden = s.hidden; win?.setContentProtection(s.hidden); buildMenu(); }
   if (Array.isArray(s.learned)) settings.learned = s.learned.map(String).slice(0, 500);
   if (Array.isArray(s.muted)) settings.muted = s.muted.map(String).slice(0, 50);
   if (typeof s.me?.name === 'string') settings.me.name = s.me.name.trim().slice(0, 40);
@@ -262,7 +265,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
       { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character')] },
-    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Hints', 'hints'), { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
+    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Hints', 'hints'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
     { role: 'help', submenu: [item('Check for Updates…', 'update')] },
   ]));
