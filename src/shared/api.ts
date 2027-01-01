@@ -1,8 +1,11 @@
 import type { PdfExtras } from './pdf';
 import type { Book } from './friends';
 import type { Script } from './script';
-export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[]; voices?: Record<string, string> }
-export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; /** Ask the system to leave the window out of screenshots and screen sharing. */ hidden: boolean; /** How big the page is drawn. 1 is 100%. */ zoom: number; /** The app's color as #rrggbb, or empty for the original. */ accent: string; muted: string[]; learned: string[] }
+import type { Today } from './goal';
+export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[]; voices?: Record<string, string>; /** Where I was writing. Only on this computer. */ place?: Place }
+export interface Place { name: string; line: number; offset: number }
+export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; /** Ask the system to leave the window out of screenshots and screen sharing. */ hidden: boolean; /** How big the page is drawn. 1 is 100%. */ zoom: number; /** The app's color as #rrggbb, or empty for the original. */ accent: string; /** Pages a day, or 0 for none. */ goal: number; today: Today; sort: Sort; muted: string[]; learned: string[] }
+export type Sort = 'edited' | 'title' | 'new' | 'long';
 export type Format = 'pdf' | 'fountain' | 'fdx';
 export interface Opened { info: ScriptInfo; state: Uint8Array; recovered?: boolean; seen?: Uint8Array }
 export interface Imported { info: ScriptInfo; skipped: number; merged?: Uint8Array }
@@ -42,6 +45,9 @@ export interface Api {
   onUpdateProgress(f: (percent: number) => void): void;
   exportFile(script: Script, format: Format, extras?: PdfExtras): Promise<{ path: string; missing: string[]; notePages: number } | null>;
   setVoices(id: string, voices: Record<string, string>): Promise<void>;
+  setPlace(id: string, p: Place): Promise<void>;
+  /** Opens one of the Read tab's pages in the browser. */
+  openScriptPage(url: string): Promise<void>;
   getSettings(): Promise<Settings>;
   setSettings(s: Partial<Settings>): Promise<Settings>;
   onMenu(f: (cmd: string) => void): void;

@@ -1,7 +1,8 @@
-import type { ScriptInfo } from '../shared/api';
+import type { ScriptInfo, Sort } from '../shared/api';
 import { ago, api, ask, askText, attempt, btn, h, icon, menu, plural, toast } from './ui';
 
-let showTrash = false;
+let showTrash = false, looking = '';
+const SORTS: Record<Sort, [string, (a: ScriptInfo, b: ScriptInfo) => number]> = { edited: ['Last edited', (a, b) => b.updated - a.updated], new: ['Newest', (a, b) => b.created - a.created], title: ['Title', (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })], long: ['Longest', (a, b) => b.pages - a.pages] };
 export async function home(root: HTMLElement, open: (id: string) => void, create: () => void, join: (code?: string) => void, receive: () => void) {
   document.title = api.app.name;
   const all = (await attempt(() => api.list())) ?? [];
@@ -24,13 +25,18 @@ export async function home(root: HTMLElement, open: (id: string) => void, create
         h('span', { class: 'card-title' }, s.title), h('span', { class: 'card-info' }, `${plural(s.pages, 'page')} · ${s.code ? 'shared · ' : ''}${showTrash ? 'deleted ' + ago(s.trashedAt!) : 'edited ' + ago(s.updated)}`)),
       h('button', { type: 'button', class: 'quiet card-more', 'aria-label': `Options for ${s.title}`, onclick: actions }, icon('more')));
   };
-  const shown = showTrash ? trash : live;
+  const shown = showTrash ? trash : live, tidy = !showTrash && live.length > 1; if (!tidy) looking = '';
+  const settings = await api.getSettings(), list = h('ul', { class: 'cards' }), none = h('p', { class: 'soft no-match', hidden: true });
+  const fill = () => { const q = looking.trim().toLocaleLowerCase(), some = shown.filter(s => s.title.toLocaleLowerCase().includes(q)); if (tidy) some.sort(SORTS[settings.sort][1]); list.replaceChildren(...some.map(card)); none.hidden = some.length > 0; none.textContent = `No script called “${looking.trim()}”.`; };
+  const box = h('input', { type: 'text', class: 'home-find', placeholder: 'Find a script', 'aria-label': 'Find a script', value: looking, oninput: () => { looking = box.value; fill(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') (list.querySelector('.card-open') as HTMLElement | null)?.click(); if (e.key === 'Escape') { box.value = looking = ''; fill(); } } });
+  const order = h('select', { 'aria-label': 'Sort by', onchange: () => { settings.sort = order.value as Sort; fill(); attempt(() => api.setSettings({ sort: settings.sort })); } }, (Object.keys(SORTS) as Sort[]).map(k => h('option', { value: k, selected: k === settings.sort }, SORTS[k][0])));
+  fill();
   root.replaceChildren(h('div', { class: 'home' }, h('div', { class: 'drag' }),
     h('main', {},
       h('header', {}, h('h1', {}, showTrash ? 'Trash' : 'My scripts'),
         showTrash ? btn('Back to my scripts', '', () => { showTrash = false; again(); }) : [btn('Import', 'Open a Final Draft, Fountain or co-writer’s script file', receive), btn('Join a script', 'Use a code from your co-writer', () => join()), h('button', { type: 'button', class: 'primary', autofocus: true, onclick: create }, 'New script')]),
       !showTrash && joins.map(c => h('div', { class: 'card joining' }, h('button', { type: 'button', class: 'card-open', onclick: () => join(c) }, h('span', { class: 'card-title' }, 'A script you are joining'), h('span', { class: 'card-info' }, 'Open this when your co-writer is online')))),
-      shown.length ? h('ul', { class: 'cards' }, shown.map(card)) : h('div', { class: 'none' }, h('p', {}, 'Nothing here yet.'), h('button', { type: 'button', class: 'primary big', onclick: create }, 'Write your first script')),
+      tidy && h('div', { class: 'home-tools' }, box, order), shown.length ? [list, none] : h('div', { class: 'none' }, h('p', {}, 'Nothing here yet.'), h('button', { type: 'button', class: 'primary big', onclick: create }, 'Write your first script')),
       !showTrash && trash.length > 0 && h('button', { type: 'button', class: 'quiet trash-link', onclick: () => { showTrash = true; again(); } }, `Trash (${trash.length})`))));
 }
 export async function importScript(open: (id: string) => void, here?: { id: string; merge(s: Uint8Array): void }, get = api.importFile) {

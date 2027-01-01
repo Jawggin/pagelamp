@@ -18,7 +18,7 @@ import { blocksToFountain, parsePasted } from '../shared/fountain';
 import { MERGED } from '../shared/sync';
 import { Changes, introduce, person, signEdits } from '../shared/people';
 import { Link } from './link';
-import { BOARD, keepTags, picturesByLine, picturesIn } from '../shared/board';
+import { BOARD, keepTags, lineFinder, lineName, picturesByLine, picturesIn } from '../shared/board';
 import { pictureMark, scenePics } from './scenepics';
 import { sceneRefs } from './refs';
 import { type Board, board } from './board';
@@ -30,9 +30,12 @@ import { FRAGMENT, docId, readTitlePage, save as encode, writeTitlePage } from '
 import { docBlocks, fromBlock, schema, toBlock } from './schema';
 import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
-import { assistKey, assistPlugin, clearFind, find } from './assist';
+import { assistKey, assistPlugin, clearFind, find, replaceAll, replaceOne } from './assist';
 import { colorsDialog } from './colors';
 import { glide, scrollGently, slideFrom } from './motion';
+import { pagesToday, sayPages, wrote } from '../shared/goal';
+import { goalDialog } from './goal';
+import { shortcutsDialog } from './shortcuts';
 import { pageZoom } from './zoom';
 import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, nav, plural, toast, toggleHidden } from './ui';
 
@@ -45,7 +48,8 @@ const NAMES: Record<El, [string, string]> = {
   transition: ['Transition', 'Use it when the jump to the next scene matters. Most scenes need none.'],
 };
 const LESSON: Record<El, string> = { scene: 'new-scene', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
-export interface Writer { id: string; board?: Board; offer?: () => Promise<{ code: string; title: string } | null>; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+let reached = ''; // the day the goal was met, so it is said once
+export interface Writer { id: string; goal?: (s: Settings) => void; board?: Board; offer?: () => Promise<{ code: string; title: string } | null>; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
 export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session, practice?: (b: Block[]) => void): Writer {
   const { id } = opened.info, doc = session?.doc ?? new Y.Doc(), awareness = session?.awareness ?? new Awareness(doc);
@@ -93,7 +97,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
           'Backspace': cmd.backspace, 'Mod-Backspace': cmd.backspace, 'Delete': cmd.deleteForward, 'Mod-z': cmd.undo, 'Mod-Shift-z': cmd.redo, 'Mod-y': cmd.redo, 'Mod-b': marks.b, 'Mod-i': marks.i, 'Mod-u': marks.u,
           ...Object.fromEntries(ELEMENTS.map((e, i) => [`Mod-${i + 1}`, cmd.setElement(e)])),
         }),
-        keymap(baseKeymap), pagesPlugin(),
+        keymap({ Escape: () => { if (!focusing()) return false; focusMode(); return true; } }), keymap(baseKeymap), pagesPlugin(),
       ],
     }),
     scrollThreshold: { top: 60, bottom: 90, left: 0, right: 0 }, scrollMargin: { top: 80, bottom: 140, left: 0, right: 0 },
@@ -116,7 +120,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       else v.dispatch(v.state.tr.insertText(text.replace(/\s*\n\s*/g, ' ')).scrollIntoView());
       return true;
     },
-    dispatchTransaction(tr) { if (view.isDestroyed) return; view.updateState(view.state.apply(tr)); refresh(); extras?.line(); if (tr.docChanged) { extras?.refresh(); pics?.refresh(); refs?.refresh(); } if (tr.docChanged || tr.selectionSet) hints?.refresh(); },
+    dispatchTransaction(tr) { if (view.isDestroyed) return; const before = tr.docChanged ? pagesKey.getState(view.state)!.layout.rows : 0; view.updateState(view.state.apply(tr)); refresh(); const from = tr.getMeta('y-sync$'), mine = !from?.isChangeOrigin || from.isUndoRedoOperation; if (tr.docChanged && mine) count1(pagesKey.getState(view.state)!.layout.rows - before); if (mine && !tr.getMeta('pointer') && (tr.docChanged || tr.selectionSet)) middle(); extras?.line(); if (tr.docChanged) { extras?.refresh(); pics?.refresh(); refs?.refresh(); } if (tr.docChanged || tr.selectionSet) hints?.refresh(); },
   });
 
   // ---------- writing together ----------
@@ -241,10 +245,15 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   // ---------- find ----------
   const findCount = h('span', { class: 'find-count' }), findBox = h('input', { type: 'text', placeholder: 'Find in script', 'aria-label': 'Find in script',
     oninput: () => doFind(0), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); doFind(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') closeFind(); } });
-  const findBar = h('div', { class: 'find', hidden: true }, findBox, findCount, btn(icon('up'), 'Previous', () => doFind(-1), { class: 'quiet' }), btn(icon('down'), 'Next', () => doFind(1), { class: 'quiet' }), btn(icon('close'), 'Close', () => closeFind(), { class: 'quiet' }));
+  const newBox = h('input', { type: 'text', placeholder: 'Replace with', 'aria-label': 'Replace with', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); swap(); } if (e.key === 'Escape') closeFind(); } });
+  const swap = () => { if (!findBox.value) { findBox.focus(); return; } doFind(0); replaceOne(view, newBox.value); doFind(0); newBox.focus(); };
+  const swapAll = () => { if (!findBox.value) { findBox.focus(); return; } const n = (doFind(0), replaceAll(view, newBox.value)); doFind(0); toast(n ? `Replaced in ${plural(n, 'place')}. ${key('Mod+Z')} puts them back.` : 'Nothing to replace.'); newBox.focus(); };
+  const swapRow = h('div', { class: 'find-row', hidden: true }, newBox, btn('Replace', '', swap), btn('Replace all', '', swapAll));
+  const swapButton = btn('Replace', 'Find and replace', () => { swapRow.hidden = false; swapButton.hidden = true; newBox.focus(); }, { class: 'quiet swap-toggle' });
+  const findBar = h('div', { class: 'find', hidden: true }, h('div', { class: 'find-row' }, findBox, findCount, btn(icon('up'), 'Previous', () => doFind(-1), { class: 'quiet' }), btn(icon('down'), 'Next', () => doFind(1), { class: 'quiet' }), swapButton, btn(icon('close'), 'Close', () => closeFind(), { class: 'quiet' })), swapRow);
   const doFind = (m: 0 | 1 | -1) => { const r = find(view, findBox.value, m); findCount.textContent = findBox.value ? (r.total ? `${r.at + 1} of ${r.total}` : 'Not found') : ''; };
-  const openFind = () => { findBar.hidden = false; findBox.focus(); findBox.select(); if (findBox.value) doFind(0); };
-  const closeFind = () => { findBar.hidden = true; clearFind(view); view.focus(); };
+  const openFind = (both = false) => { findBar.hidden = false; if (both) { swapRow.hidden = false; swapButton.hidden = true; } findBox.focus(); findBox.select(); if (findBox.value) doFind(0); };
+  const closeFind = () => { findBar.hidden = true; swapRow.hidden = true; swapButton.hidden = false; clearFind(view); view.focus(); };
 
   // ---------- sidebar, footer ----------
   const sceneList = h('ol', { class: 'scenes' }), side = h('nav', { class: 'side', 'aria-label': 'Scenes' }, h('h2', {}, 'Scenes'), sceneList);
@@ -269,6 +278,23 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     return li;
   };
   const count = h('span', { class: 'count' });
+  // ---------- today's pages ----------
+  const goalText = h('span', {}), goalBar = h('span', { class: 'goal-bar' }), goalButton = h('button', { type: 'button', class: 'quiet goal', hidden: true, 'data-tip': 'Daily goal', onmousedown: (e: Event) => e.preventDefault(), onclick: () => goalDialog().then(s => { if (s) setGoal(s); view.focus(); }) }, goalBar, goalText);
+  let goalTimer = 0; const day = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const keepToday = () => { if (!goalTimer) return; clearTimeout(goalTimer); goalTimer = 0; return api.setSettings({ today: settings.today }).catch(() => {}); };
+  function showGoal() { goalButton.hidden = !settings.goal || !!practice; if (goalButton.hidden) return; const n = pagesToday(settings.today, day()); goalBar.style.setProperty('--done', String(Math.min(1, n / settings.goal))); goalButton.classList.toggle('met', n >= settings.goal); const said = `${Math.floor(n * 10) / 10} of ${settings.goal} ${settings.goal === 1 ? 'page' : 'pages'} today`; if (goalText.textContent !== said) goalText.textContent = said; }
+  function setGoal(s: Settings) { settings.goal = s.goal; showGoal(); }
+  function count1(rows: number) {
+    if (practice || !rows) return; const was = pagesToday(settings.today, day()); settings.today = wrote(settings.today, day(), rows); const now = pagesToday(settings.today, day());
+    clearTimeout(goalTimer); goalTimer = window.setTimeout(keepToday, 1500); showGoal(); if (settings.goal && was < settings.goal && now >= settings.goal && reached !== day()) { reached = day(); toast(`That’s ${sayPages(settings.goal)} today. Nice work.`); }
+  }
+  // ---------- nothing but the page ----------
+  const focusing = () => document.body.classList.contains('focus');
+  const leaveFocus = h('button', { type: 'button', class: 'leave-focus', onmousedown: (e: Event) => e.preventDefault(), onclick: () => focusMode() }, 'Leave focus mode');
+  function middle() { if (!focusing() || !view.hasFocus()) return; const c = view.coordsAtPos(view.state.selection.head), s = scroller.getBoundingClientRect(); scroller.scrollTop += (c.top + c.bottom) / 2 - (s.top + s.height * .45); }
+  function focusMode() { if (practice) return; const on = !focusing(); if (on) { extras!.toggle(false); refs?.close(); } document.body.classList.toggle('focus', on); view.focus(); if (on) { middle(); toast('Only the page. Press Esc to come back.'); } else view.dispatch(view.state.tr.scrollIntoView()); }
+  const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && focusing() && findBar.hidden && !document.querySelector('dialog[open], .menu')) { e.preventDefault(); focusMode(); } };
+  document.addEventListener('keydown', onEsc);
   const zoom = pageZoom(mount, scroller, practice ? 1 : settings.zoom, { save: z => { if (practice) return; settings.zoom = z; attempt(() => api.setSettings({ zoom: z })); }, focus: () => view.focus() });
   const jump = (index: number) => {
     const pos = cmd.posOf(view.state.doc, index), n = view.state.doc.child(index);
@@ -329,10 +355,10 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
       undoB, redoB,
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: openFind }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => voice.button.click() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => openFind() }, { label: 'Find and replace…', do: () => openFind(true) }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => voice.button.click() }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => focusMode() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel, refs?.panel),
-    h('footer', {}, count, h('span', { class: 'fill' }), status, zoom.controls)));
+    leaveFocus, h('footer', {}, count, goalButton, h('span', { class: 'fill' }), status, zoom.controls)));
 
   // ---------- keep the controls and the script telling the same story ----------
   const setOptions = (s: HTMLSelectElement | HTMLDataListElement, items: [string, string][]) => { const k = JSON.stringify(items); if (s.dataset.k !== k) { s.dataset.k = k; s.replaceChildren(...items.map(([v, l]) => h('option', { value: v }, l))); } };
@@ -386,8 +412,13 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     lastDoc = state.doc; lastIndex = c.index;
   }
   refresh(true);
-  const last = view.state.doc.childCount === 1 ? 1 : view.state.doc.content.size - 1;
+  // Back to the line I was on, wherever it has moved to since; or the end, the first time
+  const spot = practice ? undefined : opened.info.place, lines = view.state.doc.childCount, found = spot ? lineFinder(doc)([spot.name]) : -1, at = spot ? Math.min(found >= 0 ? found : spot.line, lines - 1) : lines - 1;
+  const last = cmd.posOf(view.state.doc, at) + 1 + Math.min(spot?.offset ?? Infinity, view.state.doc.child(at).content.size);
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, last)).scrollIntoView());
+  if (spot && at > 0) { const c = view.coordsAtPos(last), s = scroller.getBoundingClientRect(); scroller.scrollTop += c.top - (s.top + s.height / 3); }
+  showGoal();
+  let keptPlace = JSON.stringify(spot); const keepPlace = async () => { if (practice || view.isDestroyed || fragment.length !== view.state.doc.childCount) return; const c = cmd.current(view.state), p = { name: lineName(doc, c.index), line: c.index, offset: c.offset }, k = JSON.stringify(p); if (k !== keptPlace) { keptPlace = k; await api.setPlace(id, p).catch(() => {}); } };
   view.focus();
   scroller.onmousedown = e => { if (e.target === scroller) { e.preventDefault(); view.focus(); } };
   if (opened.recovered) toast('This script was damaged, so your most recent backup was opened instead.', true);
@@ -400,7 +431,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const commit = () => { if (!practice) keepTags(doc); if (document.activeElement === title) title.blur(); };
   return {
     id, offer: practice ? undefined : offer, focus: () => view.focus(), quiet: () => voice.stop(),
-    board: pane, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
+    board: pane, goal: setGoal, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
       const inBox = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
@@ -409,6 +440,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'undo': if (typing) document.execCommand('undo'); else cmd.undo(view.state); return true;
         case 'redo': if (typing) document.execCommand('redo'); else cmd.redo(view.state); return true;
         case 'find': openFind(); return true;
+        case 'replace': openFind(true); return true;
+        case 'focus': focusMode(); return true;
         case 'zoom-in': zoom.bigger(); return true;
         case 'zoom-out': zoom.smaller(); return true;
         case 'zoom-reset': zoom.reset(); return true;
@@ -432,7 +465,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       }
       return false;
     },
-    flush: async () => { commit(); await saveNow(); },
-    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    flush: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); },
+    close: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); document.removeEventListener('keydown', onEsc); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

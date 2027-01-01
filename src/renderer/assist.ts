@@ -58,6 +58,18 @@ export function find(view: EditorView, q: string, move: 0 | 1 | -1) {
   view.dispatch(tr);
   return { total: hits.length, at };
 }
+/** Swap the match that is lit up for something else, and go to the next one. */
+export function replaceOne(view: EditorView, text: string) {
+  const f = assistKey.getState(view.state)!.find, hit = f.hits[f.at]; if (!hit) return;
+  step(view.state); const tr = text ? view.state.tr.insertText(text, hit.from, hit.to) : view.state.tr.delete(hit.from, hit.to);
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, hit.from + text.length))); step(view.state); find(view, f.q, 0);
+}
+/** All of them at once, as one thing to undo. Returns how many. */
+export function replaceAll(view: EditorView, text: string): number {
+  const { hits, q } = assistKey.getState(view.state)!.find; if (!hits.length) return 0;
+  step(view.state); const tr = view.state.tr; for (const h of [...hits].reverse()) if (text) tr.insertText(text, h.from, h.to); else tr.delete(h.from, h.to);
+  view.dispatch(tr); step(view.state); find(view, q, 0); return hits.length;
+}
 export const clearFind = (view: EditorView) => view.dispatch(view.state.tr.setMeta(assistKey, { find: { q: '', hits: [], at: -1 } }));
 
 export function assistPlugin(plain: () => boolean) {

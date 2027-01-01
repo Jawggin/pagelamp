@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import config from '../../app.config.json';
-import type { Format, Settings } from '../shared/api';
+import type { Format, Place, Settings, Sort } from '../shared/api';
 import { block, type Script } from '../shared/script';
 import { parseFountain, toFountain } from '../shared/fountain';
 import { parseFdx, toFdx } from '../shared/fdx';
@@ -13,6 +13,8 @@ import { picturesIn } from '../shared/board';
 import { load } from '../shared/ydoc';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
 import { type Update, download, pickUpdate, startWindows, swapMac, unpackMac } from './updater';
+import { readGoal, readToday } from '../shared/goal';
+import { readingPage } from '../shared/reading';
 import { readHex } from '../shared/colors';
 import { cleanBook } from '../shared/friends';
 import { Library, writeSafely } from './library';
@@ -33,8 +35,9 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 let win: BrowserWindow | null = null;
 let library: Library;
-let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' }, hints: true, hidden: false, zoom: 1, accent: '', muted: [], learned: [] };
+let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' }, hints: true, hidden: false, zoom: 1, accent: '', goal: 0, today: { day: '', rows: 0 }, sort: 'edited', muted: [], learned: [] };
 const relays = process.argv.find(a => a.startsWith('--relays='));
+const SORTS: Sort[] = ['edited', 'title', 'new', 'long'];
 let joins: string[] = [];
 const joinsFile = () => path.join(app.getPath('userData'), 'joins.json');
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -53,7 +56,7 @@ async function start() {
     if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
     if (typeof s.hints === 'boolean') settings.hints = s.hints;
     if (typeof s.hidden === 'boolean') settings.hidden = s.hidden;
-    settings.accent = readHex(s.accent) ?? '';
+    settings.accent = readHex(s.accent) ?? ''; settings.goal = readGoal(s.goal); settings.today = readToday(s.today); if (SORTS.includes(s.sort)) settings.sort = s.sort;
     if (s.zoom >= .5 && s.zoom <= 3) settings.zoom = +s.zoom;
     if (Array.isArray(s.learned)) settings.learned = s.learned.map(String);
     if (Array.isArray(s.muted)) settings.muted = s.muted.map(String);
@@ -165,12 +168,17 @@ handle('convertPicture', async (f: string) => {
   const i = await nativeImage.createThumbnailFromPath(f, { width: 1600, height: 1600 }).catch(() => null);
   return i && !i.isEmpty() ? new Uint8Array(i.toPNG()) : null;
 });
+handle('setPlace', (id: string, p: Place) => library.setPlace(id, p));
+handle('openScriptPage', async (url: string) => { const u = readingPage(url); if (!u) throw new Error('That page cannot be opened from here.'); await shell.openExternal(u); });
 handle('getSettings', () => settings);
 handle('setSettings', async (s: Partial<Settings>) => {
   if (s.theme && ['system', 'light', 'dark'].includes(s.theme)) nativeTheme.themeSource = settings.theme = s.theme;
   if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
   if (typeof s.hints === 'boolean') settings.hints = s.hints;
   if (typeof s.hidden === 'boolean') { settings.hidden = s.hidden; win?.setContentProtection(s.hidden); buildMenu(); }
+  if (s.goal !== undefined) settings.goal = readGoal(s.goal);
+  if (s.today) settings.today = readToday(s.today);
+  if (s.sort && SORTS.includes(s.sort)) settings.sort = s.sort;
   if (typeof s.accent === 'string') settings.accent = readHex(s.accent) ?? '';
   if (typeof s.zoom === 'number' && s.zoom >= .5 && s.zoom <= 3) settings.zoom = s.zoom;
   if (Array.isArray(s.learned)) settings.learned = s.learned.map(String).slice(0, 500);
@@ -285,10 +293,10 @@ function buildMenu() {
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
-      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character'), { type: 'separator' }, item('Add Music Cue', 'cue-music'), item('Add Sound Cue', 'cue-sound'), item('Add Lighting Cue', 'cue-lights'), item('Add End of Music', 'cue-out')] },
-    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
+      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Find and Replace…', 'replace', 'CmdOrCtrl+Alt+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character'), { type: 'separator' }, item('Add Music Cue', 'cue-music'), item('Add Sound Cue', 'cue-sound'), item('Add Lighting Cue', 'cue-lights'), item('Add End of Music', 'cue-out')] },
+    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Read Film Scripts', 'scripts'), item('Focus Mode', 'focus', 'CmdOrCtrl+Shift+D'), item('Daily Goal…', 'goal'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
       { label: 'Size of Everything', submenu: [{ role: 'zoomIn', label: 'Bigger', accelerator: 'CmdOrCtrl+Alt+=' }, { role: 'zoomOut', label: 'Smaller', accelerator: 'CmdOrCtrl+Alt+-' }, { role: 'resetZoom', label: 'Normal', accelerator: 'CmdOrCtrl+Alt+0' }] }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [item('Check for Updates…', 'update')] },
+    { role: 'help', submenu: [item('Keyboard Shortcuts', 'shortcuts', 'CmdOrCtrl+/'), item('Check for Updates…', 'update')] },
   ]));
 }

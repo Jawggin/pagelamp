@@ -25,6 +25,8 @@ export interface Layout {
   pages: Page[];       // everything on screen, including blank lines at the very end
   count: number;       // real pages: what the PDF has
   minutes: number;
+  /** How far down the last real page it gets, in lines from the top of the first. */
+  rows: number;
 }
 
 /** Greedy wrap. Matches how the browser wraps the same text in the same width. */
@@ -188,7 +190,7 @@ export function layout(blocks: Block[]): Layout {
   let count = 1, lastRow = 0;
   pages.forEach((p, n) => p.lines.forEach(l => { if (l.kind === 'text' && l.block <= lastReal) { count = n + 1; lastRow = l.row + 1; } }));
   const minutes = lastReal < 0 ? 0 : Math.max(1, Math.round(count - 1 + lastRow / ROWS));
-  return { pages, count, minutes };
+  return { pages, count, minutes, rows: lastReal < 0 ? 0 : (count - 1) * ROWS + lastRow };
 }
 
 /** The pages to print: same layout, without blank lines trailing off the end. */

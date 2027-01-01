@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
-import type { Opened, ScriptInfo } from '../shared/api';
+import type { Opened, Place, ScriptInfo } from '../shared/api';
 import type { Script } from '../shared/script';
 import { layout } from '../shared/layout';
 import { followMoves } from '../shared/moves';
@@ -184,6 +184,10 @@ export class Library {
   }
   async setVoices(id: string, voices: Record<string, string>) {
     return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), voices }); });
+  }
+  async setPlace(id: string, p: Place) {
+    const n = (x: unknown) => Math.max(0, Math.floor(Number(x)) || 0);
+    return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), place: { name: String(p?.name ?? '').slice(0, 40), line: n(p?.line), offset: n(p?.offset) } }); });
   }
   async setTrashed(id: string, on: boolean) {
     return this.inOrder(id, async () => { const { trashedAt: _, ...i } = await this.info(id); await this.writeInfo(on ? { ...i, trashedAt: this.now().getTime() } : i); });
