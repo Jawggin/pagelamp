@@ -24,7 +24,7 @@ export const schema = new Schema({
 const blocks = new WeakMap<Node, Block>();
 export function toBlock(n: Node): Block {
   const known = blocks.get(n); if (known) return known;
-  const b: Block = { el: n.attrs.el, runs: [], ...(n.attrs.color && { color: n.attrs.color }), ...(n.attrs.dual && n.attrs.el === 'character' && { dual: true }) };
+  const b: Block = { el: ELEMENTS.includes(n.attrs.el) ? n.attrs.el : 'action', runs: [], ...(n.attrs.color && { color: n.attrs.color }), ...(n.attrs.dual && n.attrs.el === 'character' && { dual: true }) };
   n.forEach(t => { const has = (m: string) => t.marks.some(x => x.type.name === m); b.runs.push({ t: t.text ?? '', ...(has('strong') && { b: true }), ...(has('em') && { i: true }), ...(has('underline') && { u: true }) }); });
   blocks.set(n, b);
   return b;

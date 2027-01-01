@@ -26,6 +26,8 @@ import { Library, writeSafely } from './library';
 import { Voices } from './voices';
 import { Words } from './words';
 
+/** False in a build for the public: see scripts/build.mjs. */
+declare const TESTS_ALLOWED: boolean;
 app.setName(config.name);
 // A second copy can run beside the first with its own data: --data-dir=/some/folder
 const dirArg = process.argv.find(a => a.startsWith('--data-dir='))?.slice('--data-dir='.length);
@@ -81,13 +83,14 @@ async function start() {
   });
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.on('will-download', e => e.preventDefault()); // pages here never download anything; files are written by the app itself
   buildMenu();
   openWindow();
   app.on('activate', () => { if (!win) openWindow(); });
 }
 app.on('window-all-closed', () => { if (!mac) app.quit(); });
 app.on('web-contents-created', (_e, wc) => {
-  wc.on('will-navigate', e => e.preventDefault());
+  wc.on('will-navigate', e => e.preventDefault()); wc.on('will-frame-navigate', e => { if (!e.isMainFrame) e.preventDefault(); });
   wc.on('will-attach-webview', e => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
 });
@@ -178,7 +181,7 @@ handle('convertPicture', async (f: string) => {
 });
 const real = __dirname.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked'), words = new Words(real);
 // Tests can point this at a server on this computer, and nowhere else. The files must still be exactly the right ones.
-const voiceFeed = /^--voice-feed=(http:\/\/localhost:\d+)$/.exec(process.argv.find(a => a.startsWith('--voice-feed=')) ?? '')?.[1];
+const voiceFeed = !TESTS_ALLOWED ? undefined : /^--voice-feed=(http:\/\/localhost:\d+)$/.exec(process.argv.find(a => a.startsWith('--voice-feed=')) ?? '')?.[1];
 const voices = new Voices(path.join(app.getPath('userData'), 'voices'), real, voiceFeed);
 handle('voiceStatus', () => voices.status());
 handle('voiceGet', () => voices.get(n => win?.webContents.send('voice-progress', n)));
@@ -251,7 +254,7 @@ const offer = (f: string | undefined) => { if (!f || !OPENS.test(f)) return; wai
 app.on('open-file', (e, f) => { e.preventDefault(); offer(f); });
 offer(process.argv.slice(1).find(a => OPENS.test(a)));
 handle('takeFile', async () => { const f = waitingFile; waitingFile = null; return f ? importPath(f) : null; });
-const fileName = (t: string) => (t || 'Untitled script').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 100) || 'Script';
+const fileName = (t: string) => (t || 'Untitled script').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 100).replace(/[. ]+$/, '').replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '$1 script') || 'Script'; // Windows refuses some names
 handle('exportMergeFile', async (title: string, doc: string, state: Uint8Array, id: string) => {
   const r = await dialog.showSaveDialog(win!, { title: 'Save a script file for your co-writer', defaultPath: path.join(app.getPath('documents'), `${fileName(title)}.${config.fileExtension}`), filters: [{ name: `${config.name} script`, extensions: [config.fileExtension] }] });
   if (r.canceled || !r.filePath) return null;
@@ -270,7 +273,7 @@ handle('setJoin', setJoin);
 handle('finishJoin', async (code: string, state: Uint8Array) => { const i = await library.receive(state, code); await setJoin(code, false); return library.open(i.id); });
 // ---------- updates ----------
 // Tests can point this at a server on this computer, and nowhere else.
-const feed = /^--update-feed=(http:\/\/localhost:\d+)$/.exec(process.argv.find(a => a.startsWith('--update-feed=')) ?? '')?.[1];
+const feed = !TESTS_ALLOWED ? undefined : /^--update-feed=(http:\/\/localhost:\d+)$/.exec(process.argv.find(a => a.startsWith('--update-feed=')) ?? '')?.[1];
 const RELEASES = `https://github.com/${config.repo}/releases`;
 let update: Update | null = null, updating = false;
 handle('checkUpdate', async () => {

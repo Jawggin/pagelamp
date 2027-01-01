@@ -1,7 +1,7 @@
 // The board: pictures and notes laid out beside a script. Where things are lives in the document, like the script does,
 // so it is saved and shared the same way. The pictures themselves are files, named after their own contents.
 import * as Y from 'yjs';
-import { lineId, lineText, moves } from './moves';
+import { lineId, lineText, moveList } from './moves';
 import { FRAGMENT } from './ydoc';
 
 export const BOARD = 'board';
@@ -59,7 +59,7 @@ const earlier = (doc: Y.Doc, id: string) => String((doc.getMap(BOARD).get(id) as
 /** Finds where a line is now from any name it has had: after moves, and after being deleted and brought back. -1 if it is gone. */
 export function lineFinder(doc: Y.Doc): (names: string[]) => number {
   const at = new Map(allLines(doc).map((e, i) => [lineId(e), i])), next = new Map<string, string[]>();
-  moves(doc).forEach((m, to) => next.set(m.from, [...(next.get(m.from) ?? []), to].sort()));
+  moveList(doc).forEach((m, to) => next.set(m.from, [...(next.get(m.from) ?? []), to].sort()));
   return names => {
     const seen = new Set<string>(), todo = [...names];
     for (let n = todo.shift(); n; n = todo.shift()) {

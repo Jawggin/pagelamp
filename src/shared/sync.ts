@@ -1,6 +1,7 @@
 // Keeps two Yjs documents equal over any connection that can carry bytes.
 import * as Y from 'yjs';
-import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, modifyAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
+import { cleanPresence } from './presence';
 
 const ASK = 0, ANSWER = 1, UPDATE = 2, PRESENCE = 3;
 export type Send = (data: Uint8Array, to?: string) => void;
@@ -50,7 +51,7 @@ export class Sync {
       else if (data[0] === UPDATE) Y.applyUpdate(this.doc, body, p.synced ? LIVE : CATCH_UP);
       else if (data[0] === PRESENCE) {
         const before = new Set(this.awareness.getStates().keys());
-        applyAwarenessUpdate(this.awareness, body, LIVE);
+        applyAwarenessUpdate(this.awareness, modifyAwarenessUpdate(body, cleanPresence), LIVE);
         for (const id of this.awareness.getStates().keys()) if (!before.has(id) && id !== this.doc.clientID) p.clients.add(id);
         this.changed();
       }

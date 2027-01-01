@@ -59,7 +59,7 @@ async function go(next: () => Promise<void>) {
   if (moving) return;
   moving = true;
   try { if (writer) { await writer.close(); setWriter(null); } await next(); }
-  catch { await attempt(async () => { throw new Error("Your latest changes couldn't be saved yet, so this script is staying open."); }); }
+  catch (e) { console.warn('Could not leave this screen', e); await attempt(async () => { throw new Error("Your latest changes couldn't be saved yet, so this script is staying open."); }); }
   finally { moving = false; }
 }
 const receive = () => importScript(open, writer ?? undefined);

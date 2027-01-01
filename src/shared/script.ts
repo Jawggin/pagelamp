@@ -50,6 +50,7 @@ export function parseHeading(text: string): Heading {
     place = p.includes('/') ? 'INT/EXT' : (p as Place);
     rest = rest.slice(m[0].length).trim();
   }
+  if (rest.length > 400) return { place, location: rest, time: '' }; // no place has a name that long, and looking for a time in it is slow
   const dashed = /^[-–—]\s*(.+)$/.exec(rest);
   if (dashed && new RegExp(`^${TIME}$`, 'i').test(dashed[1])) return { place, location: '', time: upper(dashed[1]) };
   const t = /[-–—]/.test(rest) ? TIME_TAIL.exec(rest) : null;
@@ -64,7 +65,7 @@ export function formatHeading(h: Heading): string {
 /** "int. kitchen night" -> "INT. KITCHEN - NIGHT" */
 export function tidyHeading(text: string): string {
   const h = parseHeading(text);
-  if (!h.time) {
+  if (!h.time && h.location.length <= 400) {
     const m = TIME_LOOSE.exec(h.location);
     if (m) { h.location = m[1].trim(); h.time = upper(m[2]); }
   }

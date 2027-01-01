@@ -39,14 +39,13 @@ export function wrap(text: string, width: number): [number, number][] {
   const out: [number, number][] = [];
   let base = 0;
   for (const para of text.split('\n')) {
-    let start = 0;
+    let start = 0; const full = para.trimEnd().length;
     for (;;) {
-      if (para.trimEnd().length - start <= width) { out.push([base + start, base + para.length]); break; }
+      if (full - start <= width) { out.push([base + start, base + para.length]); break; }
       let cut = -1;
-      for (let i = start + 1; i < para.length; i++) {
-        if (!canBreak(para, i)) continue;
-        let end = i; while (end > start && para[end - 1] === ' ') end--;
-        if (end - start <= width) cut = i; else break;
+      for (let i = start + 1, end = start; i < para.length; i++) {
+        if (para[i - 1] !== ' ') end = i; if (end - start > width) break; // nothing further on can fit
+        if (canBreak(para, i)) cut = i;
       }
       if (cut < 0) {
         cut = start + width;

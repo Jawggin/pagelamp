@@ -48,7 +48,7 @@ export function formatInline(runs: Run[]): string {
     // Emphasis cannot span a line break or hug a space.
     for (const piece of r.t.split(/(\n)/)) {
       if (!piece) continue;
-      const m = /^(\s*)([^]*?)(\s*)$/.exec(piece)!;
+      const body = piece.trim(), from = body ? piece.indexOf(body) : piece.length, m = ['', piece.slice(0, from), body, piece.slice(from + body.length)];
       if (!m[2]) { if (piece.includes('\n')) go(false, false, false); out += piece; continue; }
       if (m[1]) { go(b && !!r.b, i && !!r.i, u && !!r.u); out += m[1]; }
       go(!!r.b, !!r.i, !!r.u);
@@ -103,7 +103,7 @@ export function parseFountain(input: string): Script & { skipped: number } {
     if (/^={3,}$/.test(l)) { i++; continue; }
     if (/^#/.test(l) || /^=(?!=)/.test(l)) { skipped++; i++; continue; }
     const alone = blankAt(i - 1);
-    const noNum = l.replace(/\s*#[^#]+#$/, '');
+    const noNum = l.replace(/#[^#]+#$/, '').trimEnd();
     if (/^\.[^.]/.test(l)) { add2('scene', noNum.slice(1).trim()); i++; continue; }
     if (looksLikeHeading(l) && alone) { add2('scene', noNum); i++; continue; }
     if (/^>.*<$/.test(l)) { add2('action', l.slice(1, -1).trim()); i++; continue; }
@@ -212,7 +212,7 @@ function readTight(lines: string[]): Block[] {
       const l = group[k].trim(), next = group[k + 1]?.trim() ?? '';
       if (/^={3,}$/.test(l)) { k++; continue; }
       if (/^\.[^.]/.test(l)) { put('scene', l.slice(1)); k++; continue; }
-      if (looksLikeHeading(l) && l.length < 90) { put('scene', l.replace(/\s*#[^#]+#$/, '')); k++; continue; }
+      if (looksLikeHeading(l) && l.length < 90) { put('scene', l.replace(/#[^#]+#$/, '').trimEnd()); k++; continue; }
       if (TRANSITION.test(l) || FADES.test(l)) { put('transition', l); k++; continue; }
       if (l[0] === '@' || (maybeCue(l) && next && !maybeCue(next) && !looksLikeHeading(next))) {
         put('character', formatCueSafe(l.replace(/^@/, '').replace(/\s*\^$/, ''))); if (/\^$/.test(l)) out.at(-1)!.dual = true; k++;

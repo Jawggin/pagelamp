@@ -9,8 +9,8 @@
     "start": "node scripts/build.mjs && electron .",
     "test": "vitest run",
     "e2e": "node scripts/build.mjs && node tests/e2e.mjs",
-    "package": "node scripts/build.mjs && electron-builder --mac --win --config electron-builder.config.cjs --publish never",
-    "package:signed": "node scripts/build.mjs && SIGN_WINDOWS=1 electron-builder --win --config electron-builder.config.cjs --publish never",
+    "package": "RELEASE=1 node scripts/build.mjs && electron-builder --mac --win --config electron-builder.config.cjs --publish never",
+    "package:signed": "RELEASE=1 node scripts/build.mjs && SIGN_WINDOWS=1 electron-builder --win --config electron-builder.config.cjs --publish never",
     "site": "esbuild site/demo.ts --bundle --minify --target=es2022 --outfile=site/demo.js"
   },
   "devDependencies": {

@@ -5,17 +5,19 @@ import { undo as yUndo, redo as yRedo, yUndoPluginKey } from 'y-prosemirror';
 import { El, ELEMENTS, Line, NEXT, charactersIn, convertPlain, duals, formatCue, isBlank, isCaps, parseCue, suggestSpeaker, upper } from '../shared/script';
 import { line, schema } from './schema';
 
+/** A co-writer's app could send a kind of line that does not exist. Until it is put right, it counts as action. */
+const elOf = (n: Node): El => (ELEMENTS.includes(n.attrs.el) ? n.attrs.el : 'action');
 export interface Cur { index: number; pos: number; node: Node; el: El; text: string; offset: number; blank: boolean }
 export function current(state: EditorState): Cur {
   const $f = state.selection.$from, node = $f.depth ? $f.parent : state.doc.child(Math.min($f.index(0), state.doc.childCount - 1));
   const index = Math.min($f.index(0), state.doc.childCount - 1);
   const pos = $f.depth ? $f.before(1) : 0;
-  return { index, pos, node, el: node.attrs.el, text: node.textContent, offset: $f.depth ? $f.parentOffset : 0, blank: isBlank(node.attrs.el, node.textContent) };
+  return { index, pos, node, el: elOf(node), text: node.textContent, offset: $f.depth ? $f.parentOffset : 0, blank: isBlank(node.attrs.el, node.textContent) };
 }
 const linesCache = new WeakMap<Node, Line[]>();
 export function lines(doc: Node): Line[] {
   let l = linesCache.get(doc);
-  if (!l) { l = []; doc.forEach(n => l!.push({ el: n.attrs.el, text: n.textContent, ...(n.attrs.dual && { dual: true }) })); linesCache.set(doc, l); }
+  if (!l) { l = []; doc.forEach(n => l!.push({ el: elOf(n), text: n.textContent, ...(n.attrs.dual && { dual: true }) })); linesCache.set(doc, l); }
   return l;
 }
 export const posOf = (doc: Node, index: number) => { let p = 0; for (let i = 0; i < index; i++) p += doc.child(i).nodeSize; return p; };

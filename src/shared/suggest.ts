@@ -14,6 +14,7 @@ export const MAX_EDITS = 60, MAX_EDIT = 5000;
 const str = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_EDIT) : ''), el = (v: unknown): El => (ELEMENTS.includes(v as El) ? (v as El) : 'action');
 const lines = (d: Y.Doc) => d.getXmlFragment(FRAGMENT).toArray() as Y.XmlElement[];
 
+const noteAt = (d: Y.Doc, id: string) => { const m = d.getMap('notes').get(id); return m instanceof Y.Map ? (m as Y.Map<any>) : undefined; };
 /** What a co-writer sent, or null if it makes no sense. */
 export function readEdits(v: unknown): Edit[] | null {
   let all: unknown; try { all = typeof v === 'string' && v.length < 1e6 ? JSON.parse(v) : null; } catch { return null; } if (!Array.isArray(all)) return null;
@@ -43,7 +44,7 @@ function setText(e: Y.XmlElement, next: string) {
   if (old.length - b > a) parts[0].delete(a, old.length - b - a); if (next.length - b > a) parts[0].insert(a, next.slice(a, next.length - b));
 }
 export function accept(d: Y.Doc, id: string): boolean {
-  const m = d.getMap<Y.Map<any>>('notes').get(id), edits = m && readEdits(m.get('change')); if (!m || !edits || m.get('done') || !standing(d, edits).usable) return false; const f = d.getXmlFragment(FRAGMENT);
+  const m = noteAt(d, id), edits = m && readEdits(m.get('change')); if (!m || !edits || m.get('done') || !standing(d, edits).usable) return false; const f = d.getXmlFragment(FRAGMENT);
   d.transact(() => {
     let after: Y.XmlElement | null = null; const waiting: Edit[] = [], put = (e: Edit, at: number) => { const made = toElement({ el: e.el, runs: e.text ? [{ t: e.text }] : [] }); f.insert(at, [made]); return made; }, cut: Y.XmlElement[] = [];
     for (const e of edits) {
@@ -55,4 +56,4 @@ export function accept(d: Y.Doc, id: string): boolean {
     m.set('done', true); m.set('answer', 'yes');
   }, ACCEPT); return true;
 }
-export const decline = (d: Y.Doc, id: string) => d.transact(() => { const m = d.getMap<Y.Map<any>>('notes').get(id); m?.set('answer', 'no'); m?.set('done', true); });
+export const decline = (d: Y.Doc, id: string) => d.transact(() => { const m = noteAt(d, id); m?.set('answer', 'no'); m?.set('done', true); });

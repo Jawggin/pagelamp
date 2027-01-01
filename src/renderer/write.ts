@@ -36,7 +36,7 @@ import { newCode } from '../shared/code';
 import { shareDialog, status as linkStatus } from './share';
 import { together, togetherPlugin } from './together';
 import type { Session } from './join';
-import { FRAGMENT, docId, readTitlePage, save as encode, writeTitlePage } from '../shared/ydoc';
+import { FRAGMENT, docId, keepTidy, load, readTitlePage, save as encode, tidyScript, writeTitlePage } from '../shared/ydoc';
 import { docBlocks, fromBlock, schema, toBlock } from './schema';
 import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
@@ -67,7 +67,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   if (!session) Y.applyUpdate(doc, opened.state);
   let code = opened.info.code, link: Link | null = session?.link ?? null;
   const me = () => settings.me, changes = new Changes(doc, me().id, opened.seen);
-  const unfollow = followMoves(doc);
+  tidyScript(doc); const untidy = keepTidy(doc), unfollow = followMoves(doc);
   const fragment = doc.getXmlFragment(FRAGMENT), plain = () => settings.plainMode;
 
   // ---------- saving ----------
@@ -477,7 +477,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const commit = () => { if ((cards?.on && cards.el.contains(document.activeElement)) || (cast?.on && cast.el.contains(document.activeElement))) (document.activeElement as HTMLElement).blur(); if (!practice) { keepTags(doc); keepCards(doc); } if (document.activeElement === title) title.blur(); };
   return {
     id, offer: practice ? undefined : offer, focus: () => { if (cast?.on) cast.show(true); else if (cards?.on) (cards.el.querySelector('.scene-card') as HTMLElement | null)?.focus({ preventScroll: true }); else view.focus(); }, quiet: () => voice.stop(),
-    board: pane, goal: setGoal, plan: () => { showCards(true); cards?.begin(); }, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
+    board: pane, goal: setGoal, plan: () => { showCards(true); cards?.begin(); }, merge: state => { const whole = load(encode(doc)); Y.applyUpdate(whole, state); tidyScript(whole); Y.applyUpdate(doc, Y.encodeStateAsUpdate(whole, Y.encodeStateVector(doc)), MERGED); /* put right before the page sees it */ pane?.arrived(); refs?.refresh(); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
       if (c === 'cards') { if (cards?.on && cards.mapOn) cards.setMap(false); else { cards?.setMap(false); showCards(); } return true; }
@@ -528,6 +528,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); },
-    close: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); await side2?.stop(); review?.stop(); document.removeEventListener('keydown', onEsc); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.close(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); cards?.stop(); cast?.stop(); doc.getMap(CARDS).unobserve(onCards); doc.getMap(CAST).unobserve(onCast); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); await side2?.stop(); review?.stop(); document.removeEventListener('keydown', onEsc); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.close(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); cards?.stop(); cast?.stop(); doc.getMap(CARDS).unobserve(onCards); doc.getMap(CAST).unobserve(onCast); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); untidy(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

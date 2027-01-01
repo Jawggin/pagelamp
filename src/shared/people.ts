@@ -1,7 +1,7 @@
 // Who is who, notes pinned to lines, and who changed what. All of it lives in the shared document.
 import * as Y from 'yjs';
 import { FRAGMENT } from './ydoc';
-import { lineId, lineText, moves } from './moves';
+import { lineId, lineText, moveList } from './moves';
 import { CATCH_UP, MERGED } from './sync';
 import { type Edit, readEdits } from './suggest';
 
@@ -33,7 +33,10 @@ export interface Reply { id: string; text: string; by: string; at: number }
 export interface Note { replies: Reply[]; id: string; text: string; by: string; to: string; at: number; done: boolean; quote: string; line: number; /** A suggested change, and what came of it. */ change?: Edit[]; answer?: 'yes' | 'no' }
 const notes = (d: Y.Doc) => d.getMap<Y.Map<any>>('notes');
 const kids = (d: Y.Doc) => d.getXmlFragment(FRAGMENT).toArray() as Y.XmlElement[];
-const plainText = (e: Y.XmlElement) => e.toArray().map(t => (t instanceof Y.XmlText ? t.toDelta().map((x: any) => (typeof x.insert === 'string' ? x.insert : '')).join('') : '')).join('');
+const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+/** One note, if that is what it is. What a co-writer's app sends is never taken on trust. */
+const noteOf = (d: Y.Doc, id: string) => { const m = notes(d).get(id) as unknown; return m instanceof Y.Map ? (m as Y.Map<any>) : undefined; };
+const plainText = (e: Y.XmlElement) => (e instanceof Y.XmlElement ? e.toArray() : []).map(t => (t instanceof Y.XmlText ? t.toDelta().map((x: any) => (typeof x.insert === 'string' ? x.insert : '')).join('') : '')).join('');
 type Id = { client: number; clock: number };
 
 export function addNote(d: Y.Doc, line: number, text: string, by: string, to: string): string {
@@ -46,14 +49,14 @@ export function addNote(d: Y.Doc, line: number, text: string, by: string, to: st
   }, HOUSEKEEPING);
   return id;
 }
-export const editNote = (d: Y.Doc, id: string, part: Partial<Pick<Note, 'text' | 'to' | 'done'>>) => d.transact(() => { const m = notes(d).get(id); if (m) for (const [k, v] of Object.entries(part)) m.set(k, v); }, HOUSEKEEPING);
+export const editNote = (d: Y.Doc, id: string, part: Partial<Pick<Note, 'text' | 'to' | 'done'>>) => d.transact(() => { const m = noteOf(d, id); if (m) for (const [k, v] of Object.entries(part)) m.set(k, v); }, HOUSEKEEPING);
 // Each reply is its own entry on the note, so two people answering at the same moment both get through.
 const REPLY = 'reply:';
 export function addReply(d: Y.Doc, note: string, text: string, by: string): string | null {
-  const m = notes(d).get(note), t = text.trim().slice(0, 2000), id = crypto.randomUUID(); if (!m || !t) return null;
+  const m = noteOf(d, note), t = text.trim().slice(0, 2000), id = crypto.randomUUID(); if (!m || !t) return null;
   d.transact(() => m.set(REPLY + id, { text: t, by, at: Date.now() }), HOUSEKEEPING); return id;
 }
-export const deleteReply = (d: Y.Doc, note: string, id: string) => d.transact(() => notes(d).get(note)?.delete(REPLY + id), HOUSEKEEPING);
+export const deleteReply = (d: Y.Doc, note: string, id: string) => d.transact(() => noteOf(d, note)?.delete(REPLY + id), HOUSEKEEPING);
 const repliesOf = (m: Y.Map<any>): Reply[] => [...m.entries()].filter(([k, r]) => k.startsWith(REPLY) && typeof r?.text === 'string' && r.text).map(([k, r]) => ({ id: k.slice(REPLY.length), text: r.text.slice(0, 2000), by: String(r.by ?? ''), at: Number(r.at) || 0 })).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 /** Tells when someone else answers a note while the script is open. Catching up after being apart does not count. */
 export function onReply(d: Y.Doc, f: (r: Reply) => void): () => void {
@@ -67,7 +70,8 @@ export const noteCount = (d: Y.Doc) => notes(d).size;
 export function listNotes(d: Y.Doc): Note[] {
   if (!notes(d).size) return [];
   const all = kids(d), at = new Map(all.map((e, i) => [`${e._item!.id.client}:${e._item!.id.clock}`, i]));
-  const where = (pin: Id | undefined): number => {
+  const where = (given: unknown): number => {
+    let pin = given as Id | undefined; if (!Number.isSafeInteger(pin?.client) || !Number.isSafeInteger(pin?.clock) || pin!.client < 0 || pin!.clock < 0) return -1;
     for (let hops = 0; pin && hops < 50; hops++) {
       const i = at.get(`${pin.client}:${pin.clock}`); if (i !== undefined) return i;
       // Deleted then brought back by undo: Yjs leaves a forwarding address.
@@ -76,11 +80,12 @@ export function listNotes(d: Y.Doc): Note[] {
     }
     return -1;
   };
-  return [...notes(d).entries()].map(([id, m]) => {
+  return [...notes(d).keys()].flatMap((id): Note[] => {
+    const m = noteOf(d, id); if (!m) return [];
     let line = where(m.get('pin')); if (line < 0 && m.get('was')) line = where(m.get('was'));
     if (line < 0 && m.get('quote')) { const same = all.map((e, i) => i).filter(i => plainText(all[i]).slice(0, 80) === m.get('quote')); if (same.length === 1) line = same[0]; }
     const change = m.get('change') ? readEdits(m.get('change')) : null, answer = m.get('answer');
-    return { id, replies: repliesOf(m), ...(change && { change, ...(['yes', 'no'].includes(answer) && { answer }) }), text: String((change ? m.get('say') : m.get('text')) ?? ''), by: m.get('by'), to: m.get('to') ?? '', at: Number(m.get('at')) || 0, done: !!m.get('done'), quote: String(m.get('quote') ?? ''), line };
+    return [{ id, replies: repliesOf(m), ...(change && { change, ...(['yes', 'no'].includes(answer) && { answer }) }), text: str(change ? m.get('say') : m.get('text'), 5000), by: str(m.get('by'), 60), to: str(m.get('to'), 60), at: Number(m.get('at')) || 0, done: !!m.get('done'), quote: str(m.get('quote'), 200), line }];
   }).sort((a, b) => (a.line < 0 ? 1 : b.line < 0 ? -1 : a.line - b.line) || a.at - b.at);
 }
 
@@ -102,7 +107,7 @@ export class Changes {
     for (const [c, n] of tr.afterState) this.add(c, tr.beforeState.get(c) ?? 0, n);
     const root = this.doc.getXmlFragment(FRAGMENT);
     const inScript = (i: Y.Item | null) => { for (let p: any = i?.parent; p; p = p._item?.parent) if (p === root) return true; return false; };
-    const moved = new Set([...moves(this.doc).values()].map(m => m.from)), left = (i: Y.Item | null) => { for (; i; i = (i.parent as Y.AbstractType<any>)._item) if (moved.has(`${i.id.client}:${i.id.clock}`)) return true; return false; };
+    const moved = new Set([...moveList(this.doc).values()].map(m => m.from)), left = (i: Y.Item | null) => { for (; i; i = (i.parent as Y.AbstractType<any>)._item) if (moved.has(`${i.id.client}:${i.id.clock}`)) return true; return false; };
     const spots = new Map<Y.Item | Y.AbstractType<any>, { text: string; pos: Y.RelativePosition }>();
     Y.iterateDeletedStructs(tr, tr.deleteSet, s => {
       if (!(s instanceof Y.Item) || s.id.clock >= (tr.beforeState.get(s.id.client) ?? 0) || !(s.content instanceof Y.ContentString) || !inScript(s) || left(s)) return;
@@ -127,8 +132,9 @@ export class Changes {
     const all = kids(this.doc), who = new Map(listPeople(this.doc).map(p => [p.id, p])), owner = clients(this.doc);
     const theirs = (c: number) => owner.get(String(c)) !== this.me;
     const parts = (i: Y.Item) => (this.ranges.get(i.id.client) ?? []).map(([a, b]) => [Math.max(a - i.id.clock, 0), Math.min(b - i.id.clock, i.length)]).filter(([a, b]) => b > a);
-    const shifted = moves(this.doc);
+    const shifted = moveList(this.doc);
     all.forEach((e, line) => {
+      if (!(e instanceof Y.XmlElement)) return;
       const m = shifted.get(lineId(e)), id = e._item!.id;
       if (m && lineText(e) === m.text) { // the same words in a new place: say so once, at the heading
         if (e.getAttribute('el') === 'scene' && theirs(id.client) && m.text && parts(e._item!).length) changed.push({ line, from: 0, to: m.text.length, by: who.get(owner.get(String(id.client)) ?? ''), kind: 'moved' });
