@@ -20,6 +20,7 @@ import { Changes, introduce, person, signEdits } from '../shared/people';
 import { Link } from './link';
 import { BOARD, keepTags, picturesByLine, picturesIn } from '../shared/board';
 import { pictureMark, scenePics } from './scenepics';
+import { sceneRefs } from './refs';
 import { type Board, board } from './board';
 import { newCode } from '../shared/code';
 import { shareDialog, status as linkStatus } from './share';
@@ -80,7 +81,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const mount = h('div', { class: 'sheet' }), scroller = h('div', { class: 'scroller' }, mount);
   const marks = { b: toggleMark(schema.marks.strong), i: toggleMark(schema.marks.em), u: toggleMark(schema.marks.underline) };
   const start = initProseMirrorDoc(fragment, schema);
-  let extras: ReturnType<typeof together> | undefined, hints: ReturnType<typeof hintDots> | undefined, pics: ReturnType<typeof scenePics> | undefined;
+  let extras: ReturnType<typeof together> | undefined, hints: ReturnType<typeof hintDots> | undefined, pics: ReturnType<typeof scenePics> | undefined, refs: ReturnType<typeof sceneRefs> | undefined;
   const view: EditorView = new EditorView(mount, {
     state: EditorState.create({
       doc: start.doc,
@@ -115,7 +116,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       else v.dispatch(v.state.tr.insertText(text.replace(/\s*\n\s*/g, ' ')).scrollIntoView());
       return true;
     },
-    dispatchTransaction(tr) { if (view.isDestroyed) return; view.updateState(view.state.apply(tr)); refresh(); extras?.line(); if (tr.docChanged) { extras?.refresh(); pics?.refresh(); } if (tr.docChanged || tr.selectionSet) hints?.refresh(); },
+    dispatchTransaction(tr) { if (view.isDestroyed) return; view.updateState(view.state.apply(tr)); refresh(); extras?.line(); if (tr.docChanged) { extras?.refresh(); pics?.refresh(); refs?.refresh(); } if (tr.docChanged || tr.selectionSet) hints?.refresh(); },
   });
 
   // ---------- writing together ----------
@@ -133,9 +134,9 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   };
   const appear = () => { introduce(doc, me()); awareness.setLocalStateField('user', { id: me().id, name: me().name, color: person(doc, me().id)!.color }); };
   // The board's pictures: shown from this computer, and fetched from a co-writer when one is missing
-  const pane = practice ? undefined : board(doc, id); if (!practice) pics = scenePics(view, doc, mount);
-  const shelf = { missing: async () => { const want = picturesIn(doc); if (!want.length) return []; const have = new Set(await api.pictures(id)); return want.filter(n => !have.has(n)); }, find: async (n: string) => (picturesIn(doc).includes(n) ? api.picture(id, n) : null), keep: async (n: string, b: Uint8Array) => { await api.keepPicture(id, n, b); pane?.arrived(); } };
-  const onBoard = () => { link?.look(); pics?.refresh(); refresh(true); };
+  const pane = practice ? undefined : board(doc, id); if (!practice) { refs = sceneRefs(doc, id, { paper: () => mount.parentElement, opened: () => extras!.panel.hidden || extras!.toggle(false), back: () => view.focus() }); pics = scenePics(view, doc, mount, line => refs!.toggle(line)); extras.whenOpened(() => refs!.close()); }
+  const shelf = { missing: async () => { const want = picturesIn(doc); if (!want.length) return []; const have = new Set(await api.pictures(id)); return want.filter(n => !have.has(n)); }, find: async (n: string) => (picturesIn(doc).includes(n) ? api.picture(id, n) : null), keep: async (n: string, b: Uint8Array) => { await api.keepPicture(id, n, b); pane?.arrived(); refs?.refresh(); } };
+  const onBoard = () => { link?.look(); pics?.refresh(); refs?.refresh(); refresh(true); };
   doc.getMap(BOARD).observeDeep(onBoard);
   const connect = () => { if (!code) return; link ??= new Link(doc, awareness, code); link.shelf = shelf; link.look(); link.onChange = showLink; appear(); showLink(); };
   const onPeople = () => { if (link) appear(); };
@@ -264,7 +265,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       ondragover: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); clearDrop(); const at = dropAt(li, e); li.classList.add(at > n ? 'drop-below' : 'drop-above'); },
       ondrop: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); const from = dragging, at = dropAt(li, e); dragging = -1; clearDrop(); moveScene(from, at); view.focus(); } },
       h('button', { type: 'button', class: on ? 'on' : '', 'aria-current': on ? 'true' : undefined, 'data-tip': `Click to go there, drag to move it  ${mac ? '⌥↑ ⌥↓' : 'Alt+↑ ↓'}`, onclick: () => jump(s.i),
-        onkeydown: (e: KeyboardEvent) => { if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); const to = e.key === 'ArrowUp' ? n - 1 : n + 1; if (to < 0 || to >= sceneList.children.length) return; moveScene(n, to > n ? to + 1 : to); (sceneList.children[to]?.querySelector('button') as HTMLElement | null)?.focus(); } }, color ? h('span', { class: 'scene-dot', 'data-color': color }) : null, upper(s.text.trim()) || 'New scene', pictures ? pictureMark(pictures, 'scene-pics') : null));
+        onkeydown: (e: KeyboardEvent) => { if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); const to = e.key === 'ArrowUp' ? n - 1 : n + 1; if (to < 0 || to >= sceneList.children.length) return; moveScene(n, to > n ? to + 1 : to); (sceneList.children[to]?.querySelector('button') as HTMLElement | null)?.focus(); } }, color ? h('span', { class: 'scene-dot', 'data-color': color }) : null, upper(s.text.trim()) || 'New scene'), pictures ? pictureMark(pictures, 'scene-pics', () => refs!.toggle(s.i)) : null);
     return li;
   };
   const count = h('span', { class: 'count' });
@@ -330,7 +331,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
       btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: openFind }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => voice.button.click() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
-    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel),
+    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel, refs?.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status, zoom.controls)));
 
   // ---------- keep the controls and the script telling the same story ----------
@@ -399,7 +400,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const commit = () => { if (!practice) keepTags(doc); if (document.activeElement === title) title.blur(); };
   return {
     id, offer: practice ? undefined : offer, focus: () => view.focus(), quiet: () => voice.stop(),
-    board: pane, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); },
+    board: pane, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
       const inBox = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
@@ -432,6 +433,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); },
-    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); pics?.stop(); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

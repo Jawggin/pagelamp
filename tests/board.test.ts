@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as Y from 'yjs';
 import { Library } from '../src/main/library';
-import { BOARD, BOARD_EDIT, MAX_ITEMS, addItems, changeItem, pictureName, pictureSize, picturesIn, keepTags, listScenes, picturesByLine, readBoard, removeItem, tagScene, taggedLines } from '../src/shared/board';
+import { BOARD, BOARD_EDIT, MAX_ITEMS, addItems, changeItem, pictureName, pictureSize, picturesIn, keepTags, lineFinder, lineName, listScenes, picturesByLine, readBoard, removeItem, sceneItems, tagScene, taggedLines } from '../src/shared/board';
 import { readMergeFile, writeMergeFile } from '../src/shared/mergefile';
 import { PictureShare, type Shelf } from '../src/shared/pictures';
 import { block } from '../src/shared/script';
@@ -114,4 +114,10 @@ it('keeps a tag through move, undo, redo and closing the app in between', async 
   tagScene(doc, p, 2); both(2); moveLines(doc, 2, 2, 0); both(0);
   for (let i = 0; i < 4; i++) { undo.undo(); both(2); undo.redo(); both(0); }
   tagScene(doc, p, 4); both(4); expect((doc.getMap(BOARD).get(p) as Y.Map<unknown>).get('was')).toBeUndefined(); // a new tag starts afresh
+});
+
+it('lists a scene’s pictures in reading order, and finds the scene again after it moves', async () => {
+  const doc = three(), n = await pictureName(pic(1)), [low, right, left, other] = addItems(doc, [[0, 500], [300, 0], [0, 0], [50, 50]].map(([x, y]) => ({ kind: 'picture' as const, pic: n, ...at, x, y })));
+  for (const i of [low, right, left]) tagScene(doc, i, 2); tagScene(doc, other, 0); expect(sceneItems(doc, 2).map(i => i.id)).toEqual([left, right, low]); expect(sceneItems(doc, 4)).toEqual([]);
+  const name = lineName(doc, 2); moveLines(doc, 2, 2, 0); expect(lineFinder(doc)([name])).toBe(0); expect(sceneItems(doc, 0).length).toBe(3); doc.getXmlFragment(FRAGMENT).delete(0, 1); expect(lineFinder(doc)([name])).toBe(-1);
 });

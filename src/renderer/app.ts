@@ -34,6 +34,7 @@ async function show(to: Side, lesson?: string) {
   if (on) learn!.focus(); else if (to === 'Board') writer!.board!.show(true); else writer?.focus();
 }
 nav.lesson = id => showLearn(true, id);
+nav.board = id => { show('Board'); writer?.board?.reveal(id); };
 let writer: Writer | null = null, moving = false;
 /** The Board belongs to whichever script is open. */
 function setWriter(w: Writer | null) {

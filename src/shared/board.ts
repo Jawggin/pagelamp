@@ -55,13 +55,12 @@ export function tagScene(doc: Y.Doc, id: string, line: number | null) {
   doc.transact(() => { if (e) m.set('scene', lineId(e)); else m.delete('scene'); m.delete('was'); }, BOARD_EDIT);
 }
 const earlier = (doc: Y.Doc, id: string) => String((doc.getMap(BOARD).get(id) as Y.Map<unknown>).get('was') ?? '').split(' ').filter(s => /^\d+:\d+$/.test(s)).slice(0, 12);
-/** Which line each tagged picture belongs to now. A tag follows its scene when it moves, or is deleted and brought back; while the scene is gone, so is the tag. */
-export function taggedLines(doc: Y.Doc): Map<string, number> {
-  const out = new Map<string, number>(), tagged = readBoard(doc).filter(i => i.scene); if (!tagged.length) return out;
-  const all = allLines(doc), at = new Map(all.map((e, i) => [lineId(e), i])), next = new Map<string, string[]>();
+/** Finds where a line is now from any name it has had: after moves, and after being deleted and brought back. -1 if it is gone. */
+export function lineFinder(doc: Y.Doc): (names: string[]) => number {
+  const at = new Map(allLines(doc).map((e, i) => [lineId(e), i])), next = new Map<string, string[]>();
   moves(doc).forEach((m, to) => next.set(m.from, [...(next.get(m.from) ?? []), to].sort()));
-  const where = (starts: string[]) => {
-    const seen = new Set<string>(), todo = [...starts];
+  return names => {
+    const seen = new Set<string>(), todo = [...names];
     for (let n = todo.shift(); n; n = todo.shift()) {
       if (seen.has(n)) continue; seen.add(n);
       const i = at.get(n); if (i !== undefined) return i;
@@ -71,9 +70,17 @@ export function taggedLines(doc: Y.Doc): Map<string, number> {
     }
     return -1;
   };
+}
+export const lineName = (doc: Y.Doc, line: number) => lineId(allLines(doc)[line]);
+/** Which line each tagged picture belongs to now. A tag follows its scene; while the scene is gone, so is the tag. */
+export function taggedLines(doc: Y.Doc): Map<string, number> {
+  const out = new Map<string, number>(), tagged = readBoard(doc).filter(i => i.scene); if (!tagged.length) return out;
+  const all = allLines(doc), where = lineFinder(doc);
   for (const i of tagged) { const line = where([i.scene!, ...earlier(doc, i.id)]); if (line >= 0 && all[line].getAttribute('el') === 'scene') out.set(i.id, line); }
   return out;
 }
+/** The pictures tagged to one scene, in the order they are read on the Board: top to bottom, then left to right. */
+export function sceneItems(doc: Y.Doc, line: number): Item[] { const tags = taggedLines(doc); return readBoard(doc).filter(i => tags.get(i.id) === line).sort((a, b) => a.y - b.y || a.x - b.x); }
 const KEEP_TAGS = { name: 'keep-tags' };
 /** Write down the heading's present name, and its earlier ones. What links a line to the one undo brought back is forgotten when the app closes. */
 export function keepTags(doc: Y.Doc) {

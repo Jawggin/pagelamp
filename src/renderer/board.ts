@@ -22,7 +22,7 @@ async function prepare(f: File): Promise<{ bytes: Uint8Array; w: number; h: numb
   throw new Error('That picture could not be added.');
 }
 
-export interface Board { el: HTMLElement; show(on: boolean): void; menu(c: string): boolean; arrived(): void; stop(): void }
+export interface Board { el: HTMLElement; show(on: boolean): void; reveal(item: string): void; menu(c: string): boolean; arrived(): void; stop(): void }
 export function board(doc: Y.Doc, id: string): Board {
   const map = doc.getMap(BOARD), undo = new Y.UndoManager(map, { trackedOrigins: new Set([BOARD_EDIT]), captureTimeout: 0 });
   const surface = h('div', { class: 'board-surface' }), paper = h('div', { class: 'board-paper' }, surface), scroller = h('div', { class: 'board-scroller', tabindex: '-1' }, paper);
@@ -182,7 +182,7 @@ export function board(doc: Y.Doc, id: string): Board {
   const script = doc.getXmlFragment(FRAGMENT); script.observeDeep(changed); // a co-writer may rename or move a scene meanwhile
   map.observeDeep(changed); document.addEventListener('paste', onPaste); resized.observe(scroller);
   return {
-    el, arrived: draw,
+    el, arrived: draw, reveal(n) { if (!find(n)) return; reveal(n); nodes.get(n)?.focus({ preventScroll: true }); },
     show(on) { if (!on) leaveNote(); shown = on; if (on) { draw(); scroller.focus({ preventScroll: true }); } },
     menu(c) {
       if (document.querySelector('dialog[open]')) return true;

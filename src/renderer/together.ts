@@ -37,7 +37,8 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
   const met = new Set<string>(); let first = true; // what has been shown before, so only new things move in
   let showDone = false, timer = 0, step = -1, places: number[] = [];
 
-  function toggle(open = !!panel.hidden) { if (open === panel.hidden) glide(sheet.parentElement, () => { panel.hidden = !open; }); button.classList.toggle('on', open); if (open) { refresh(); text.focus(); } else view.focus(); }
+  let opened = () => {};
+  function toggle(open = !!panel.hidden) { if (open) opened(); if (open === panel.hidden) glide(sheet.parentElement, () => { panel.hidden = !open; }); button.classList.toggle('on', open); if (open) { refresh(); text.focus(); } else view.focus(); }
   function add() {
     const t = text.value.trim(); if (!t) { text.focus(); return; }
     introduce(doc, me()); addNote(doc, current(view.state).index, t, me().id, to.value); text.value = ''; refresh();
@@ -95,5 +96,5 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
   // Drawing highlights also ends in an (empty) transaction. Reacting to those would redraw forever.
   const onEdit = (tr: Y.Transaction) => { if (tr.changed.size) refresh(); };
   doc.on('afterTransaction', onEdit); refresh();
-  return { panel, bar, button, toggle, refresh, line: () => { if (!panel.hidden) line(); }, stop: () => { clearTimeout(timer); doc.off('afterTransaction', onEdit); changes.stop(); quiet(); } };
+  return { whenOpened: (f: () => void) => { opened = f; }, panel, bar, button, toggle, refresh, line: () => { if (!panel.hidden) line(); }, stop: () => { clearTimeout(timer); doc.off('afterTransaction', onEdit); changes.stop(); quiet(); } };
 }
