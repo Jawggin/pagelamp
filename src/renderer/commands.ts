@@ -184,6 +184,17 @@ export function insertLines(state: EditorState, nodes: Node[]): Transaction {
 export const wholeLines = (s: Slice) => { const out: Node[] = []; (s.content as Fragment).forEach(n => n.type.name === 'line' && out.push(n)); return out; };
 
 // ---------- used by the toolbar ----------
+/** An empty scene heading, as line number `at`. An empty last line makes way for it. */
+export function insertScene(view: EditorView, at: number) {
+  const { doc, tr } = view.state, last = doc.child(doc.childCount - 1), end = at >= doc.childCount, over = end && last.attrs.el !== 'scene' && isBlank(last.attrs.el, last.textContent), pos = posOf(doc, over ? doc.childCount - 1 : Math.min(at, doc.childCount));
+  if (over) tr.replaceWith(pos, pos + last.nodeSize, line('scene')); else tr.insert(pos, line('scene'));
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)));
+}
+/** Take out whole lines. A script always keeps one, so taking everything leaves an empty heading. */
+export function deleteLines(view: EditorView, from: number, count: number) {
+  const { doc, tr } = view.state, a = posOf(doc, from), b = posOf(doc, from + count); if (count >= doc.childCount) tr.replaceWith(a, b, line('scene')); else tr.delete(a, b);
+  view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(a + 1, tr.doc.content.size - 1)))));
+}
 /** A cue on a line of its own: this line if it is empty, otherwise the next one. */
 export function addCue(view: EditorView, text: string) {
   const { state } = view, c = current(state), node = schema.node('line', { el: 'action' }, schema.text(text)); step(state);

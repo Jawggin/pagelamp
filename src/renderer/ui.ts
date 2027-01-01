@@ -22,7 +22,7 @@ export const btn = (label: string | Node, tip: string, onclick: (e: MouseEvent) 
   h('button', { type: 'button', 'data-tip': tip || undefined, 'aria-label': typeof label === 'string' && label.length > 2 ? undefined : tip, onmousedown: (e: Event) => e.preventDefault(), onclick, ...props }, label);
 
 const PATHS: Record<string, string> = {
-  picture: 'M2.5 3.5h11v9h-11zM3 11.5l3-3.2 2.2 2.2 2-2 2.8 3M6 6.3h.01', back: 'M10 3 5 8l5 5', undo: 'M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6', redo: 'm10 3 3 3-3 3m3-3H6.5a3.5 3.5 0 0 0 0 7H10',
+  cards: 'M2.5 3.5h4.5v4h-4.5zM9 3.5h4.5v4H9zM2.5 9.5h4.5v3h-4.5zM9 9.5h4.5v3H9z', picture: 'M2.5 3.5h11v9h-11zM3 11.5l3-3.2 2.2 2.2 2-2 2.8 3M6 6.3h.01', back: 'M10 3 5 8l5 5', undo: 'M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6', redo: 'm10 3 3 3-3 3m3-3H6.5a3.5 3.5 0 0 0 0 7H10',
   sound: 'M3 6v4h2.5L9 13V3L5.5 6zM11.5 5.5a3.5 3.5 0 0 1 0 5M13 3.5a6.3 6.3 0 0 1 0 9',
   find: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10Zm3.6-1.4L14 14', more: 'M3 8h.01M8 8h.01M13 8h.01', close: 'm4 4 8 8M12 4l-8 8', up: 'm4 10 4-4 4 4', down: 'm4 6 4 4 4-4', side: 'M2.5 3.5h11v9h-11zM6.5 3.5v9',
 };

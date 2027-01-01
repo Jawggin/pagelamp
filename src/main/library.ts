@@ -8,6 +8,7 @@ import type { Script } from '../shared/script';
 import { layout } from '../shared/layout';
 import { followMoves } from '../shared/moves';
 import { copyBoard, isPictureName, pictureSize, picturesIn } from '../shared/board';
+import { copyCards } from '../shared/cards';
 import * as ydoc from '../shared/ydoc';
 
 const KEEP = 10;
@@ -78,7 +79,7 @@ export class Library {
     const id = randomUUID(), t = this.now().getTime();
     await fs.mkdir(this.dir(id), { recursive: true });
     const title = s.titlePage.title || 'Untitled script', doc = ydoc.newDoc({ ...s, titlePage: { ...s.titlePage, title } });
-    if (like) { copyBoard(like.doc, doc); for (const n of picturesIn(doc)) { const b = await this.picture(like.id, n); if (b) await this.keepPicture(id, n, b); } }
+    if (like) { copyCards(like.doc, doc); copyBoard(like.doc, doc); for (const n of picturesIn(doc)) { const b = await this.picture(like.id, n); if (b) await this.keepPicture(id, n, b); } }
     const info = { id, title, created: t, updated: t, pages: layout(s.blocks).count, doc: ydoc.docId(doc) };
     await writeSafely(this.file(id), ydoc.save(doc));
     await this.writeInfo(info);

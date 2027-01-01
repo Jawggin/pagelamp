@@ -24,7 +24,7 @@ app.setName(config.name);
 const dirArg = process.argv.find(a => a.startsWith('--data-dir='))?.slice('--data-dir='.length);
 app.setPath('userData', dirArg ? path.resolve(dirArg) : path.join(app.getPath('appData'), config.name));
 
-// Used by the tests: show the window without ever taking the keyboard or mouse from whoever is at the computer.
+// Used by the tests: run with a window nobody can see, without ever taking the keyboard or mouse from whoever is at the computer.
 const background = process.argv.includes('--background');
 if (background && process.platform === 'darwin') app.setActivationPolicy('accessory');
 
@@ -97,7 +97,7 @@ function openWindow() {
   });
   win = w;
   w.setContentProtection(settings.hidden); // before it is first shown
-  if (background) w.setIgnoreMouseEvents(true);
+  if (background) { w.setIgnoreMouseEvents(true); w.setOpacity(0); }
   w.once('ready-to-show', () => (background ? w.showInactive() : w.show()));
   w.loadURL(ORIGIN + '/index.html');
   // Nothing closes until the last words are on disk.
@@ -294,7 +294,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
       { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Find and Replace…', 'replace', 'CmdOrCtrl+Alt+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character'), { type: 'separator' }, item('Add Music Cue', 'cue-music'), item('Add Sound Cue', 'cue-sound'), item('Add Lighting Cue', 'cue-lights'), item('Add End of Music', 'cue-out')] },
-    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Read Film Scripts', 'scripts'), item('Focus Mode', 'focus', 'CmdOrCtrl+Shift+D'), item('Daily Goal…', 'goal'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
+    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Read Film Scripts', 'scripts'), item('Scene Cards', 'cards', 'CmdOrCtrl+Shift+K'), item('Focus Mode', 'focus', 'CmdOrCtrl+Shift+D'), item('Daily Goal…', 'goal'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
       { label: 'Size of Everything', submenu: [{ role: 'zoomIn', label: 'Bigger', accelerator: 'CmdOrCtrl+Alt+=' }, { role: 'zoomOut', label: 'Smaller', accelerator: 'CmdOrCtrl+Alt+-' }, { role: 'resetZoom', label: 'Normal', accelerator: 'CmdOrCtrl+Alt+0' }] }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
     { role: 'help', submenu: [item('Keyboard Shortcuts', 'shortcuts', 'CmdOrCtrl+/'), item('Check for Updates…', 'update')] },

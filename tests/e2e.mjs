@@ -17,8 +17,12 @@ const END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 const eq = assert.deepEqual;
 
 const opened = new Map();
+// The windows cannot be seen, so none may be left behind, however this ends.
+const running = new Set(), tidyUp = () => { for (const c of running) try { c.kill('SIGKILL'); } catch { /* already gone */ } };
+process.on('exit', tidyUp); for (const k of ['SIGALRM', 'SIGTERM', 'SIGINT', 'SIGHUP']) process.on(k, () => { console.log(`stopped early by ${k}`); process.exit(1); });
 async function launch(dir, relay, extra = []) {
   const app = await _electron.launch({ ...(process.env.APP && { executablePath: process.env.APP }), args: [...(process.env.APP ? [] : ['.']), `--data-dir=${dir}`, '--background', ...extra, ...(relay ? [`--relays=${relay}`] : [])], colorScheme: 'no-override' });
+  running.add(app.process()); app.process().once('exit', () => running.delete(app.process()));
   const p = await app.firstWindow();
   const errors = [];
   p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -40,7 +44,8 @@ async function launch(dir, relay, extra = []) {
     count: () => p.textContent('.count'),
     fresh: async () => { await p.click('header .primary'); await p.waitForSelector('.script'); },
     saved: () => p.waitForFunction(() => document.querySelector('.status').textContent === 'Saved'),
-    menu: c => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), c),
+    /** Resolves once the window has had the command, not just once it was sent. */
+    menu: async c => { const n = await p.evaluate(() => { if (window.menus === undefined) { window.menus = 0; window.api.onMenu(() => { window.menus++; }); } return window.menus; }); await app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), c); await p.waitForFunction(n => window.menus > n, n); },
     saveTo: f => app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, f),
     openFrom: f => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, f),
     clip: s => app.evaluate(({ clipboard }, s) => clipboard.writeText(s), s),
@@ -268,6 +273,36 @@ const scenarios = {
     for (const w of [760, 1000]) { await t.app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 600), w); await p.click('.tabs >> text=Read'); await p.waitForTimeout(200); eq(await p.evaluate(() => { const r = document.querySelector('#read'), a = document.querySelector('.tabs').getBoundingClientRect(), b = document.querySelector('.corner').getBoundingClientRect(); return [r.scrollWidth <= r.clientWidth, a.right <= b.left]; }), [true, true]); } eq(t.errors, []); await t.app.close();
   },
 
+  async cards(dir) {
+    let t = await launch(dir), { p } = t; await t.fresh(); for (const l of ['int. attic night', 'Dust.', 'ana: Hello?', 'ext. harbor day', 'Gulls.', 'int. diner evening', 'ben: Coffee.']) { await t.type(l); await t.press('Enter'); }
+    const on = () => p.isVisible('.wall'), heads = () => p.locator('.card-head').evaluateAll(e => e.map(x => x.value)), about = () => p.locator('.card-about').evaluateAll(e => e.map(x => x.value)), toggle = () => p.click('.cards-toggle'), N = ['INT. ATTIC - NIGHT', 'EXT. HARBOR - DAY', 'INT. DINER - EVENING'], scene = async () => (await t.lines()).filter(l => l[0] === 'scene').map(l => l[1]);
+    const settle = () => p.evaluate(() => Promise.allSettled(document.getAnimations().map(a => a.finished))), pull = async (from, to, after) => { await settle(); const c = p.locator('.scene-card'), f = await c.nth(from).boundingBox(), b = await c.nth(to).boundingBox(); await c.nth(from).dragTo(c.nth(to), { sourcePosition: { x: 8, y: f.height - 8 }, targetPosition: { x: after ? b.width - 12 : 12, y: 20 } }); };
+    await toggle(); eq(await on(), true); eq(await heads(), N); eq([await p.isVisible('.stage'), await p.isVisible('.side'), await p.isVisible('.write > .bar')], [false, false, false]); eq(await p.locator('.card-who').allTextContents(), ['ANA', '', 'BEN']);
+    // Written on a card: kept, undone with the rest, never on the page or in an export
+    await p.locator('.card-about').nth(0).fill('Ana hears something.'); await p.locator('.card-about').nth(1).click(); await t.type('She finds the boat gone.'); await p.waitForTimeout(450); await t.type(' And then a letter.'); await t.press('Escape'); eq(await about(), ['Ana hears something.', 'She finds the boat gone. And then a letter.', '']); await t.shot('cards');
+    assert(!/letter|hears/.test((await t.exported('export-fountain', path.join(dir, 'x.fountain'))).toString())); eq(await on(), true);
+    // By mouse: the scene itself moves, with its card. Undo puts both back.
+    const was = await t.lines(); await pull(1, 0, false); eq(await heads(), [N[1], N[0], N[2]]); eq((await about())[0], 'She finds the boat gone. And then a letter.'); eq(await scene(), [N[1], N[0], N[2]]); await t.menu('undo'); await until(async () => JSON.stringify(await heads()) === JSON.stringify(N), 'undone'); eq(await t.lines(), was); eq((await about())[1], 'She finds the boat gone. And then a letter.'); await pull(0, 2, true); eq(await heads(), [N[1], N[2], N[0]]); await t.menu('undo'); await until(async () => JSON.stringify(await heads()) === JSON.stringify(N), 'undone again');
+    // By keyboard, then Enter opens that scene on the page
+    await settle(); await p.locator('.scene-card').nth(2).focus(); await t.press('Alt+ArrowLeft'); eq(await heads(), [N[0], N[2], N[1]]); eq(await p.evaluate(() => [...document.querySelectorAll('.scene-card')].indexOf(document.activeElement)), 1); await t.press('Alt+ArrowRight'); eq(await heads(), N); await t.press('Enter'); eq(await on(), false); await t.type('!'); eq((await scene())[2], N[2] + '!'); await t.press('Backspace');
+    // A new name, a color, a new scene at the end and in the middle
+    await t.menu('cards'); await p.locator('.card-head').nth(1).fill('ext. pier night'); await t.press('Enter'); eq((await scene())[1], 'EXT. PIER - NIGHT'); eq(await p.evaluate(() => document.activeElement.className), 'card-about'); await p.locator('.card-dot').nth(1).click(); await p.click('.menu >> text=Green'); await until(async () => (await p.getAttribute('.scene-card >> nth=1', 'data-color')) === 'green', 'green', 2000);
+    await p.click('.scene-add'); await t.type('int. cellar night'); await t.press('Enter'); await t.type('The end?'); await t.press('Escape'); eq((await scene()).at(-1), 'INT. CELLAR - NIGHT'); await p.locator('.scene-card').nth(0).locator('[aria-label="More for this scene"]').click(); await p.click('.menu >> text=Add a scene after this'); await t.type('int. stairs'); await t.press('Enter', 'Escape'); eq((await scene()).slice(0, 3), [N[0], 'INT. STAIRS', 'EXT. PIER - NIGHT']); eq((await t.lines())[2][0], 'character'); eq((await about()).at(-1), 'The end?');
+    // Delete takes the whole scene, and undo brings back every word
+    const full = await t.lines(), notes = await about(); await p.locator('.scene-card').nth(2).locator('[aria-label="More for this scene"]').click(); await p.click('.menu >> text=Delete scene'); eq((await heads()).length, 4); eq(JSON.stringify(await t.lines()).includes('Gulls'), false); await t.menu('undo'); await until(async () => (await heads()).length === 5, 'back'); eq(await t.lines(), full); eq(await about(), notes);
+    const spot = await p.locator('.cards-toggle').boundingBox(); await p.click('.top >> text=Notes'); await p.fill('.compose textarea', 'Slower?'); await p.click('.compose >> text=Add note'); await p.click('.note-card .quote'); eq([await on(), await p.isVisible('.stage')], [false, true]); eq(await p.locator('.cards-toggle').boundingBox(), spot); await p.click('.top >> text=Notes'); await toggle();
+    // Things about the page go back to the page; narrow windows still fit; all of it is there tomorrow
+    await t.menu('find'); eq([await on(), await p.isVisible('.find')], [false, true]); await t.press('Escape'); await t.menu('cards'); for (const w of [760, 1240]) { await t.app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 860), w); await p.waitForTimeout(200); eq(await p.evaluate(() => { const w = document.querySelector('.wall'); return w.scrollWidth <= w.clientWidth; }), true); } await settle(); await t.shot('cards-more');
+    const last = [await heads(), await about()]; await t.saved(); eq(t.errors, []); await t.app.close(); t = await launch(dir); p = t.p; await p.locator('.card-open').first().click(); await p.waitForSelector('.script'); eq(await on(), false); await toggle(); eq([await heads(), await about()], last); eq(t.errors, []); await t.app.close();
+  },
+
+  async cardsboth(dir) {
+    const relay = await startRelay(), [a, b, code] = await two(dir, relay); await a.press('Enter'); await a.type('ext. garden day'); await a.press('Enter'); await a.type('Bees.'); await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); await same(a, b, 'joined'); const about = t => t.p.locator('.card-about').evaluateAll(e => e.map(x => x.value)), heads = t => t.p.locator('.card-head').evaluateAll(e => e.map(x => x.value));
+    await a.p.click('.cards-toggle'); await b.p.click('.cards-toggle'); await a.p.locator('.card-about').nth(0).click(); await b.p.locator('.card-about').nth(1).click(); await Promise.all([a.type('Ana writes this one slowly.'), b.type('Ben writes this one.')]); await until(async () => (await about(a))[1] === 'Ben writes this one.' && (await about(b))[0] === 'Ana writes this one slowly.', 'both cards');
+    // Ana moves a scene while Ben is writing on its card: his words land on the right one
+    await b.type(' More'); await a.press('Escape'); await a.p.locator('.scene-card').nth(0).focus(); await a.press('Alt+ArrowRight'); await until(async () => (await heads(b))[0] === 'EXT. GARDEN - DAY', 'moved for Ben'); await b.press('Escape'); await until(async () => JSON.stringify(await about(a)) === JSON.stringify(await about(b)), 'same cards'); eq(await about(a), ['Ben writes this one. More', 'Ana writes this one slowly.']); await finish(relay, a, b);
+  },
+
   async boards(dir) {
     const relay = await startRelay(), [a, b, code] = await two(dir, relay); const png = (t, c) => t.p.evaluate(c => { const x = document.createElement('canvas'); x.width = 900; x.height = 700; const g = x.getContext('2d'); for (let i = 0; i < 4000; i++) { g.fillStyle = `hsl(${c + Math.random() * 40} 60% ${Math.random() * 90}%)`; g.fillRect(Math.random() * 900, Math.random() * 700, 30, 30); } return x.toDataURL('image/png').split(',')[1]; }, c);
     const add = async (t, name, hue) => t.p.setInputFiles('.board input[type=file]', [{ name, mimeType: 'image/png', buffer: Buffer.from(await png(t, hue), 'base64') }]), tab = (t, n) => t.p.click(`.tabs >> text=${n}`);
@@ -291,7 +326,7 @@ const scenarios = {
     await addFriend(c, 'Cy', code); await c.p.waitForTimeout(1500); eq(await pals(a), ['BenOnline']);
     // Invite from a script that was never shared; Ben says yes
     await a.p.click('dialog.friends >> text=Done'); await a.fresh(); await a.type('int. attic night'); await a.press('Enter'); await a.type('Dust.'); await a.p.fill('.title', 'The Attic'); await a.press('Enter');
-    await a.p.click('.friends-button'); await a.p.click('.friend >> text=Invite'); assert(await a.p.evaluate(() => document.querySelector('.toast').matches(':popover-open'))); await a.shot('friends-toast'); await b.p.waitForSelector('.invite'); assert.match(await b.p.textContent('.invite'), /The Attic.*Ana invited you/); await b.shot('friends-invite'); eq((await b.p.evaluate(() => window.api.list())).length, 0); // nothing happens until he accepts
+    await a.p.click('.friends-button'); await a.p.click('.friend >> text=Invite'); await until(() => a.p.evaluate(() => !!document.querySelector('.toast')?.matches(':popover-open')), 'the message shows'); await a.shot('friends-toast'); await b.p.waitForSelector('.invite'); assert.match(await b.p.textContent('.invite'), /The Attic.*Ana invited you/); await b.shot('friends-invite'); eq((await b.p.evaluate(() => window.api.list())).length, 0); // nothing happens until he accepts
     await b.p.click('.invite >> text=Join'); await b.p.waitForSelector('.script'); await a.p.click('dialog.friends >> text=Done'); await same(a, b, 'joined by invitation'); await until(async () => (await link(a)).includes('Connected with Ben'), 'connected'); await b.type(' From Ben.'); await same(a, b, 'writing together');
     const log = JSON.stringify(relay.log); for (const secret of [code, code.slice(7), 'Ana', 'Attic', 'ATTIC']) { const at = log.search(new RegExp(secret.length > 6 ? secret : `(?<![\\w+/=-])${secret}(?![\\w+/=-])`)); assert(at < 0, `the relay learned ${secret}: ${log.slice(Math.max(0, at - 30), at + 30)}`); } // three letters can turn up by chance inside scrambled text, but not as a word
     // Ben leaves; Ana sees it, and an invitation waits for him
@@ -727,5 +762,5 @@ const queue = [...names], results = [], run = async n => {
   catch (e) { for (const [d, ps] of opened) if (d.startsWith(dir)) for (const q of ps) console.log('KEYS', n, await q.evaluate(() => got.join(' | ')).catch(() => 'closed')); console.log(`FAIL ${n}\n${(e.stack ?? e).toString().slice(0, 1800)}`); return false; }
   finally { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a failed scenario may still have its app open */ } }
 };
-await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) results.push(await run(queue.shift())); })); // four at a time
+await Promise.all(Array.from({ length: +process.env.JOBS || 4 }, async () => { while (queue.length) results.push(await run(queue.shift())); })); // four at a time; JOBS=2 is kinder to a computer someone is using
 process.exit(results.every(Boolean) ? 0 : 1);

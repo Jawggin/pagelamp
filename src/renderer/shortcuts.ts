@@ -3,7 +3,7 @@ import { h, key, mac } from './ui';
 const alt = mac ? '⌥' : 'Alt+';
 const ALL: [string, [string, string][]][] = [
   ['Writing', [['Next kind of line', 'Tab'], ['New line', 'Enter'], ['New line in the same speech', mac ? '⇧Enter' : 'Shift+Enter'], ['Scene, Action, Character, Dialogue, Parenthetical, Transition', key('Mod+1') + ' to ' + key('Mod+6')], ['Bold, italic, underline', `${key('Mod+B')}  ${key('Mod+I')}  ${key('Mod+U')}`], ['Undo', key('Mod+Z')], ['Redo', mac ? '⇧⌘Z' : 'Ctrl+Y']]],
-  ['Finding your way', [['Find', key('Mod+F')], ['Find and replace', mac ? '⌥⌘F' : 'Ctrl+Alt+F'], ['Move a scene, in the scene list', `${alt}↑  ${alt}↓`], ['Focus mode', key('Mod+Shift+D')], ['Read aloud', key('Mod+Shift+R')]]],
+  ['Finding your way', [['Find', key('Mod+F')], ['Find and replace', mac ? '⌥⌘F' : 'Ctrl+Alt+F'], ['Move a scene, in the scene list', `${alt}↑  ${alt}↓`], ['Scene cards', key('Mod+Shift+K')], ['Focus mode', key('Mod+Shift+D')], ['Read aloud', key('Mod+Shift+R')]]],
   ['Page size', [['Bigger, smaller', `${key('Mod++')}  ${key('Mod+−')}`], ['100%', key('Mod+0')], ['Fit the window', key('Mod+9')]]],
   ['Around the app', [['New script', key('Mod+N')], ['My scripts', key('Mod+Shift+H')], ['Import', key('Mod+O')], ['Export a PDF', key('Mod+E')], ['Learn', key('Mod+L')], ['Board', key('Mod+Shift+B')], ['Friends', key('Mod+Shift+F')], ['This list', key('Mod+/')]]],
 ];
