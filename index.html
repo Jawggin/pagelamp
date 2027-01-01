@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Pagelamp: write a script without learning the rules first</title>
+<meta name="description" content="A free screenwriting app for Mac and Windows. Type the way you talk, and it comes out as a properly formatted script.">
+<meta name="theme-color" content="#111112">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="demo.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header><a class="name" href="#main"><img src="icon.svg" alt="" width="34" height="34">Pagelamp</a><nav aria-label="Main"><a href="#more">What it does</a><a href="#private">Privacy</a><a href="#questions">Questions</a><a class="pill small" href="#get">Download</a></nav></header>
+<main id="main">
+<section class="hero">
+  <div>
+    <h1>Just type.<br>It&rsquo;s already a script.</h1>
+    <p class="lead">Pagelamp is a free screenwriting app for people who have a story and don&rsquo;t know the format yet. You write. It puts everything where it belongs.</p>
+    <div class="get"><a class="pill main mac" href="https://github.com/Jawggin/pagelamp/releases/latest/download/Pagelamp-mac-arm64.dmg">Download for Mac</a><a class="pill win" href="https://github.com/Jawggin/pagelamp/releases/latest/download/Pagelamp-Setup.exe">Download for Windows</a></div>
+    <p class="small-print">Free, with no account and no ads. Macs with an Apple chip, and Windows 10 or 11.</p>
+  </div>
+  <form id="demo" class="try" autocomplete="off">
+    <p id="say" role="status">Press Enter. Or type a place of your own.</p>
+    <div class="sheet"><div id="lines" aria-live="polite" aria-label="Your script" role="log" tabindex="0"></div><input id="typing" aria-label="Type a line, then press Enter" placeholder="int. ferry office night" spellcheck="false" maxlength="300"></div>
+    <div class="try-foot"><button class="pill small" type="submit">Enter</button><button class="quiet" type="button" id="again" hidden>Start over</button></div>
+  </form>
+</section>
+
+<section class="shot"><img src="pictures/write.jpg" width="1800" height="1161" alt="Pagelamp with a short script open. The list of scenes is on the left and the formatted page is in the middle."></section>
+
+<section id="more" class="rows">
+  <div class="row"><div><h2>See the whole story at once</h2><p>Every scene is a card. Drag them around and the script follows. Write a line on each about what has to happen, just for you.</p></div><img loading="lazy" src="pictures/cards.jpg" width="1800" height="813" alt="Seven scene cards, each with a short note and the names of who is in it."></div>
+  <div class="row"><div><h2>Find the slow part</h2><p>The story map shows how long each scene runs, who does most of the talking, and who goes missing for twenty minutes.</p></div><img loading="lazy" src="pictures/map.jpg" width="1800" height="624" alt="The story map. Scenes are blocks as wide as they are long, with a row for each character underneath."></div>
+  <div class="row"><div><h2>Learn as you go</h2><p>Short lessons with a page to practice on, and real scripts to read, from a sitcom pilot to <cite>A Doll&rsquo;s House</cite>.</p></div><img loading="lazy" src="pictures/learn.jpg" width="1800" height="1161" alt="A lesson about scene headings, with a wrong example beside a fixed one."></div>
+</section>
+
+<section class="list"><h2>And when you need it</h2>
+<dl>
+  <div><dt>Write with a friend</dt><dd>Send a code and type on the same page, live. Leave notes, or suggest a change for them to accept.</dd></div>
+  <div><dt>Hear it out loud</dt><dd>Give everyone a voice. Do a table read, where you play one part and voices read the rest.</dd></div>
+  <div><dt>Check it over</dt><dd>Typos, one character spelled two ways, and music that never stops. Easy on how people really talk.</dd></div>
+  <div><dt>Keep every draft</dt><dd>Save versions, compare them, and go back. Anything big you cut is kept, in case you were wrong.</dd></div>
+  <div><dt>Collect the look</dt><dd>A board for pictures and notes, tied to your scenes.</dd></div>
+  <div><dt>Hand it in</dt><dd>PDF, Final Draft, Fountain, printing and audio. Each reader&rsquo;s name can go on their own copy.</dd></div>
+</dl></section>
+
+<section id="private" class="private"><h2>Your script stays yours</h2><p>Scripts are files on your computer. There is no account, no tracking, and nobody reading along. When you write with a friend, your two computers talk to each other directly, encrypted. Public servers only help them find each other, and never see the script. Spelling, voices and everything else run on your computer too.</p><p>The code is open, so <a href="https://github.com/Jawggin/pagelamp">anyone can check</a>.</p></section>
+
+<section id="questions" class="questions"><h2>Questions</h2>
+  <details><summary>Is it really free?</summary><p>Yes. There is nothing to buy in it.</p></details>
+  <details><summary>Will it look right to a professional?</summary><p>It follows the standard American screenplay format, down to the margins, page breaks and (MORE) at the bottom of a page.</p></details>
+  <details><summary>My computer warned me when I opened it. Why?</summary><p>It is a new app from a very small team. The Windows version is signed, but Windows may not have seen it often enough to recognize it. The Mac version is not registered with Apple yet, so the first time you open it takes a few extra clicks. <a href="https://github.com/Jawggin/pagelamp/blob/main/INSTALL.md">Here is how to open it</a>. Only download it from here or from the project&rsquo;s own page.</p></details>
+  <details><summary>Can I bring a script I already have?</summary><p>Yes, from Final Draft (.fdx), Fountain or plain text. You can take it back out the same way.</p></details>
+  <details><summary>Does it work without the internet?</summary><p>Yes. You only need it to write with someone else, to get updates, and to fetch the extra voices once if you want them.</p></details>
+</section>
+
+<section id="get" class="end"><h2>Your first scene takes about a minute.</h2><div class="get"><a class="pill main mac" href="https://github.com/Jawggin/pagelamp/releases/latest/download/Pagelamp-mac-arm64.dmg">Download for Mac</a><a class="pill win" href="https://github.com/Jawggin/pagelamp/releases/latest/download/Pagelamp-Setup.exe">Download for Windows</a></div></section>
+</main>
+<footer><p>Pagelamp is open source under the <a href="https://github.com/Jawggin/pagelamp/blob/main/LICENSE">MIT license</a>. This page sets no cookies and loads nothing from anywhere else.</p><p><a href="https://github.com/Jawggin/pagelamp">GitHub</a> <a href="https://github.com/Jawggin/pagelamp/issues">Report a problem</a> <a href="CourierPrime-license.txt">Font license</a></p></footer>
+</body>
+</html>
