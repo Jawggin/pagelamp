@@ -64,6 +64,7 @@ api.onMenu(c => {
   if (c === 'friends') { if (!document.querySelector('dialog[open]')) friends?.show(); return; }
   if (c === 'hidden') { toggleHidden(); return; }
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
+  if (c.startsWith('zoom') && !over.hidden) return; // the page is not on show
   if (!over.hidden) { if (['undo', 'redo', 'find'].includes(c)) { learn!.menu(c); return; } showLearn(false); }
   if (writer?.menu(c)) return;
   if (c === 'new') create(); else if (c === 'home') showHome(); else if (c === 'import') receive(); else if (c === 'join') join(); else if (c === 'open-file') openWaiting();

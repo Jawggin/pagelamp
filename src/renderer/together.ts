@@ -1,4 +1,5 @@
 // Draws notes and "what changed" around the page. Pins float over the page and never move the text.
+import { scaleOf } from './zoom';
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
@@ -46,16 +47,16 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
     const size = view.state.doc.content.size, decos = changed.map(c => { const p = posOf(view.state.doc, c.line) + 1; return Decoration.inline(Math.min(p + c.from, size), Math.min(p + c.to, size), { class: 'changed', style: `--who:${c.by?.color ?? '#c2410c'}`, title: `${{ type: 'Line type changed', text: 'Written', moved: 'Scene moved here' }[c.kind]} by ${who(c.by)}` }); });
     if (decos.length || key.getState(view.state) !== DecorationSet.empty) view.dispatch(view.state.tr.setMeta(key, decos.length ? DecorationSet.create(view.state.doc, decos) : DecorationSet.empty));
     // pins and removed marks
-    const box = sheet.getBoundingClientRect(), pins: HTMLElement[] = [], byLine = new Map<number, Note[]>();
+    const box = sheet.getBoundingClientRect(), z = scaleOf(sheet), pins: HTMLElement[] = [], byLine = new Map<number, Note[]>();
     open.forEach(n => n.line >= 0 && byLine.set(n.line, [...(byLine.get(n.line) ?? []), n]));
     byLine.forEach((ns, line) => {
-      const y = (view.nodeDOM(posOf(view.state.doc, line)) as HTMLElement).getBoundingClientRect().top - box.top;
+      const y = ((view.nodeDOM(posOf(view.state.doc, line)) as HTMLElement).getBoundingClientRect().top - box.top) / z;
       pins.push(h('button', { type: 'button', class: 'pin', style: `top:${y - 3}px;--who:${all.find(p => p.id === ns[0].by)?.color ?? '#666'}`, title: ns.map(n => n.text).join('\n'), 'aria-label': `${plural(ns.length, 'note')} on this line`, onclick: () => { toggle(true); list.querySelector(`[data-note="${ns[0].id}"]`)?.scrollIntoView({ block: 'nearest' }); } }, String(ns.length)));
     });
     const others = all.filter(p => p.id !== me().id), partner = others.length === 1 ? others[0] : undefined;
     removed.forEach(r => {
       const p = posOf(view.state.doc, r.line) + 1 + Math.min(r.at, view.state.doc.child(r.line).content.size), c = view.coordsAtPos(p);
-      pins.push(h('span', { class: 'removed', style: `top:${c.top - box.top}px;left:${c.left - box.left}px;--who:${partner?.color ?? '#c2410c'}`, title: `${who(partner)} removed: ${r.text.slice(0, 300)}` }));
+      pins.push(h('span', { class: 'removed', style: `top:${(c.top - box.top) / z}px;left:${(c.left - box.left) / z}px;--who:${partner?.color ?? '#c2410c'}`, title: `${who(partner)} removed: ${r.text.slice(0, 300)}` }));
     });
     const look = pins.map(x => x.outerHTML).join(); if (look !== pinned) { pinned = look; layer.replaceChildren(...pins); }
     // bar

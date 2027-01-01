@@ -99,6 +99,26 @@ const scenarios = {
     t = await launch(dir); p = t.p; eq(await on(), [true, true]); await t.menu('hidden'); await until(async () => !(await on()).some(Boolean), 'off again'); eq(t.errors, []); await t.app.close();
   },
 
+  async zoom(dir) {
+    let t = await launch(dir), { p } = t; await t.fresh(); const now = () => p.textContent('.zoom-now');
+    await t.type('int. cellar'); await t.press('Enter'); for (let i = 0; i < 9; i++) { await t.type('She counts the jars on the shelf — one more than there was yesterday, “surely”. '.repeat(7)); await t.press('Enter'); } await t.type('ana: Who did this?'); await t.press('Enter'); await p.waitForTimeout(450);
+    // Every line and page break, every dot and the page itself, measured in page sizes rather than screen ones
+    const look = () => p.evaluate(() => { const s = document.querySelector('.sheet'), b = s.getBoundingClientRect(), z = b.width / 816, at = r => [Math.round((r.left - b.left) / z), Math.round((r.top - b.top) / z)], out = []; for (const e of document.querySelectorAll('.script > p')) { const g = document.createRange(); g.selectNodeContents(e); out.push([...new Set([...g.getClientRects()].map(r => at(r)[1]))]); } return { rows: out, dots: [...document.querySelectorAll('.hint')].map(e => at(e.getBoundingClientRect())), count: document.querySelector('.count').textContent, tall: s.offsetHeight }; });
+    const close = (a, b) => JSON.stringify(a.rows.map(r => r.length)) === JSON.stringify(b.rows.map(r => r.length)) && a.count === b.count && a.tall === b.tall && a.rows.flat().every((y, i) => Math.abs(y - b.rows.flat()[i]) <= 1) && a.dots.every((d, i) => Math.abs(d[0] - b.dots[i][0]) <= 1 && Math.abs(d[1] - b.dots[i][1]) <= 1);
+    await click(t, 1); await t.press(END); await p.waitForTimeout(450); const plain = await look(); assert(plain.dots.length > 1 && !plain.count.startsWith('1 page')); eq(await now(), '100%');
+    for (const [c, want] of [['zoom-in', '110%'], ['zoom-in', '125%'], ['zoom-in', '150%'], ['zoom-in', '175%'], ['zoom-in', '200%'], ['zoom-reset', '100%'], ['zoom-out', '90%'], ['zoom-out', '75%'], ['zoom-out', '50%'], ['zoom-out', '50%']]) { await t.menu(c); await until(async () => (await now()) === want, want); await click(t, 1); await t.press(END); await p.waitForTimeout(350); const x = await look(); if (!close(plain, x)) eq(x, plain, want); }
+    // The whole page can be reached, and nothing extra, at any size
+    await t.menu('zoom-reset'); await p.click('.zoom >> text=+'); await p.click('.zoom >> text=+'); await p.click('.zoom-now'); await p.click('.menu >> text=200%'); eq(await now(), '200%');
+    eq(await p.evaluate(() => { const s = document.querySelector('.scroller'); s.scrollTop = 1e9; s.scrollLeft = 1e9; const a = s.getBoundingClientRect(), b = document.querySelector('.sheet').getBoundingClientRect(); return [b.bottom <= a.bottom && b.bottom > a.bottom - 130, b.right <= a.right]; }), [true, true]);
+    // Typing, clicking and the name list still land in the right place
+    await p.locator('.script > p').last().click(); await t.press(END); await t.type('ben: No.'); await t.press('Enter', 'Enter'); await t.type('int. cel'); await p.waitForSelector('.suggest:not([hidden])');
+    eq(await p.evaluate(() => { const a = document.querySelector('.suggest').getBoundingClientRect(), b = [...document.querySelectorAll('.script > p')].at(-1).getBoundingClientRect(); return Math.abs(a.left - b.left) < 12 && a.top >= b.top && a.top - b.bottom < 20; }), true); await t.shot('zoom-200'); await t.press('Tab');
+    // Pinching keeps the spot under the pointer still
+    await t.menu('zoom-reset'); await p.waitForTimeout(100); const moved = await p.evaluate(() => { const s = document.querySelector('.scroller'), r = s.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 200; s.scrollTop = 500; const spot = () => { const b = document.querySelector('.sheet').getBoundingClientRect(), z = b.width / 816; return (y - b.top) / z; }, was = spot(); for (let i = 0; i < 20; i++) s.dispatchEvent(new WheelEvent('wheel', { deltaY: -2, ctrlKey: true, clientX: x, clientY: y, cancelable: true, bubbles: true })); return [Math.abs(spot() - was), document.querySelector('.zoom-now').textContent]; }); assert(moved[0] < 4, `moved ${moved[0]}`); eq(moved[1], '149%');
+    await t.menu('zoom-fit'); await p.waitForTimeout(500); eq(await p.evaluate(() => { const s = document.querySelector('.scroller'); return s.scrollWidth <= s.clientWidth; }), true); const kept = await now(); await t.shot('zoom-fit');
+    await t.saved(); eq(t.errors, []); await t.app.close(); t = await launch(dir); p = t.p; await p.locator('.home button:has-text("Untitled"), .home li button, .card').first().click(); await p.waitForSelector('.script'); eq(await p.textContent('.zoom-now'), kept); await t.app.close();
+  },
+
   async friends(dir) {
     const relay = await startRelay(), dirs = ['a', 'b', 'c'].map(n => path.join(dir, n)); let [a, b, c] = await Promise.all(dirs.map(d => launch(d, relay.url)));
     const code = await addFriend(a, 'Ana'); eq(await pals(a), ['New friendWaiting for them to add your code']); await a.shot('friends-waiting');

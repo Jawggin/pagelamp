@@ -27,6 +27,7 @@ import { docBlocks, fromBlock, schema, toBlock } from './schema';
 import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
 import { assistKey, assistPlugin, clearFind, find } from './assist';
+import { pageZoom } from './zoom';
 import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, nav, plural, toast, toggleHidden } from './ui';
 
 const NAMES: Record<El, [string, string]> = {
@@ -254,6 +255,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     return li;
   };
   const count = h('span', { class: 'count' });
+  const zoom = pageZoom(mount, scroller, practice ? 1 : settings.zoom, { save: z => { if (practice) return; settings.zoom = z; attempt(() => api.setSettings({ zoom: z })); }, focus: () => view.focus() });
   const jump = (index: number) => {
     const pos = cmd.posOf(view.state.doc, index), n = view.state.doc.child(index);
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + n.nodeSize - 1)));
@@ -317,7 +319,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'When to use what', do: () => nav.lesson('guide') }, null, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel),
-    h('footer', {}, count, h('span', { class: 'fill' }), status)));
+    h('footer', {}, count, h('span', { class: 'fill' }), status, zoom.controls)));
 
   // ---------- keep the controls and the script telling the same story ----------
   const setOptions = (s: HTMLSelectElement | HTMLDataListElement, items: [string, string][]) => { const k = JSON.stringify(items); if (s.dataset.k !== k) { s.dataset.k = k; s.replaceChildren(...items.map(([v, l]) => h('option', { value: v }, l))); } };
@@ -390,6 +392,10 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'undo': if (typing) document.execCommand('undo'); else cmd.undo(view.state); return true;
         case 'redo': if (typing) document.execCommand('redo'); else cmd.redo(view.state); return true;
         case 'find': openFind(); return true;
+        case 'zoom-in': zoom.bigger(); return true;
+        case 'zoom-out': zoom.smaller(); return true;
+        case 'zoom-reset': zoom.reset(); return true;
+        case 'zoom-fit': zoom.fit(); return true;
         case 'hints': setHints(!settings.hints); return true;
         case 'share': share(); return true;
         case 'export-merge': sendFile(); return true;
@@ -406,6 +412,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); },
-    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

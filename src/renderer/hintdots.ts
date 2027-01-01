@@ -1,5 +1,6 @@
 // Small lamps in the margin beside lines that could use a second look. They float over the page,
 // stay away from the line being typed, and can be dismissed one at a time or all at once.
+import { scaleOf } from './zoom';
 import type { EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
 import { FRAGMENT } from '../shared/ydoc';
@@ -27,9 +28,9 @@ export function hintDots(view: EditorView, doc: Y.Doc, sheet: HTMLElement, o: { 
   function draw() {
     if (view.isDestroyed) return;
     if (!o.on() || doc.getXmlFragment(FRAGMENT).length !== view.state.doc.childCount) { layer.replaceChildren(); drawn = ''; close(); return; }
-    const top = sheet.getBoundingClientRect().top, here = current(view.state).index, used = new Map<number, number>();
+    const top = sheet.getBoundingClientRect().top, z = scaleOf(sheet), here = current(view.state).index, used = new Map<number, number>();
     const dots = findHints(docBlocks(view.state.doc)).filter(x => x.line !== here && !o.muted(x.kind) && !o.dismissed.has(keyOf(x))).map(x => {
-      const y = (view.nodeDOM(posOf(view.state.doc, x.line)) as HTMLElement).getBoundingClientRect().top - top, n = used.get(x.line) ?? 0; used.set(x.line, n + 1);
+      const y = ((view.nodeDOM(posOf(view.state.doc, x.line)) as HTMLElement).getBoundingClientRect().top - top) / z, n = used.get(x.line) ?? 0; used.set(x.line, n + 1);
       const dot = h('button', { type: 'button', class: 'hint', 'data-hint': x.kind, style: `top:${y - 2}px;left:${104 - n * 24}px`, 'aria-label': `Suggestion: ${x.text}`, onmousedown: (e: Event) => e.preventDefault(), onclick: () => show(dot, x) }, '?');
       return dot;
     });

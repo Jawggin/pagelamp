@@ -1,4 +1,5 @@
 // Quiet help while typing: ghost text, autocomplete, and find highlights.
+import { scaleOf } from './zoom';
 import { EditorState, Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { El, TIMES, charactersIn, formatHeading, locationsIn, parseCue, parseHeading, upper } from '../shared/script';
@@ -115,8 +116,8 @@ export function assistPlugin(plain: () => boolean) {
           li.onmousedown = e => { e.preventDefault(); acceptOption(v, t); v.focus(); };
           return li;
         }));
-        const c = v.coordsAtPos(current(v.state).pos + 1), r = box.offsetParent!.getBoundingClientRect();
-        box.style.left = `${c.left - r.left}px`; box.style.top = `${c.bottom - r.top + 4}px`;
+        const c = v.coordsAtPos(current(v.state).pos + 1), on = box.offsetParent as HTMLElement, r = on.getBoundingClientRect(), z = scaleOf(on);
+        box.style.left = `${(c.left - r.left) / z}px`; box.style.top = `${(c.bottom - r.top) / z + 4}px`;
       };
       return { update, destroy: () => box.remove() };
     },

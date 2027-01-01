@@ -84,7 +84,9 @@ footer { display: flex; height: 28px; align-items: center; padding: 0 14px; back
 .find-count { min-width: 64px; text-align: center; color: var(--soft); font-variant-numeric: tabular-nums; }
 
 /* the page: 8.5in wide, 10 characters and 6 lines to the inch */
-.sheet { position: relative; width: 816px; margin: 0 auto; background: var(--page); box-shadow: var(--shadow); }
+.paper { margin: 0 auto; }
+.zoom { display: flex; align-items: center; margin-left: 14px; } .zoom button { height: 22px; min-width: 24px; padding: 0 6px; font-size: 12px; } .zoom .zoom-now { min-width: 46px; font-variant-numeric: tabular-nums; }
+.sheet { position: relative; width: 816px; transform-origin: 0 0; background: var(--page); box-shadow: var(--shadow); }
 .script { padding: 96px 96px 96px 144px; font: 16px/16px 'Courier Prime', monospace; font-variant-ligatures: none; font-kerning: none; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; outline: none; min-height: 1056px; caret-color: var(--accent); tab-size: 1; }
 :is(.script, .sample-text) p { margin: 16px 0 0; min-height: 16px; width: 576px; position: relative; }
 :is(.script, .sample-text) p[data-el=scene] { margin-top: 32px; text-transform: uppercase; }
