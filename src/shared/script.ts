@@ -1,7 +1,7 @@
 // The vocabulary of a script, and every rule about its text. No DOM, no Electron.
 export type El = 'scene' | 'action' | 'character' | 'dialogue' | 'paren' | 'transition';
 export interface Run { t: string; b?: boolean; i?: boolean; u?: boolean }
-export interface Block { el: El; runs: Run[]; /** A scene's color label. Never exported. */ color?: string }
+export interface Block { el: El; runs: Run[]; /** A scene's color label. Never exported. */ color?: string; /** On a character line: said at the same time as the speech before it. */ dual?: boolean }
 export interface TitlePage {
   title: string; author?: string; basedOn?: string; contact?: string; draft?: string; include?: boolean;
 }
@@ -135,7 +135,17 @@ export function convertPlain(text: string, el: El, known: string[] = []): Part[]
 }
 
 // ---------- facts about a whole script ----------
-export interface Line { el: El; text: string }
+export interface Line { el: El; text: string; dual?: boolean }
+/** Speeches said at the same time. The first is lines a up to b, the second b up to end. A mark with nobody to pair with is ignored. */
+export function duals(lines: { el: El; dual?: boolean }[]): { a: number; b: number; end: number }[] {
+  const out: { a: number; b: number; end: number }[] = []; let prev = -1;
+  for (let i = 0; i < lines.length;) {
+    if (lines[i].el !== 'character') { prev = -1; i++; continue; }
+    let end = i + 1; while (end < lines.length && (lines[end].el === 'dialogue' || lines[end].el === 'paren')) end++;
+    if (lines[i].dual && prev >= 0) { out.push({ a: prev, b: i, end }); prev = -1; } else prev = i; i = end;
+  }
+  return out;
+}
 export function charactersIn(lines: Line[]): string[] {
   const seen = new Map<string, number>();
   for (const l of lines) if (l.el === 'character') { const n = parseCue(l.text).name; if (n) seen.set(n, (seen.get(n) ?? 0) + 1); }

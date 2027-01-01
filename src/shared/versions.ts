@@ -31,6 +31,6 @@ export function goBack(doc: Y.Doc, old: Y.Doc) {
   return true;
 }
 function rewrite(e: Y.XmlElement, b: Block) {
-  e.setAttribute('el', b.el); if (b.color) e.setAttribute('color', b.color); else e.removeAttribute('color');
+  e.setAttribute('el', b.el); if (b.color) e.setAttribute('color', b.color); else e.removeAttribute('color'); if (b.dual) e.setAttribute('dual', true as any); else e.removeAttribute('dual');
   if (e.length) e.delete(0, e.length); if (!b.runs.length) return; const t = new Y.XmlText(); let at = 0; for (const r of b.runs) { t.insert(at, r.t, { ...(r.b && { strong: {} }), ...(r.i && { em: {} }), ...(r.u && { underline: {} }) }); at += r.t.length; } e.insert(0, [t]);
 }

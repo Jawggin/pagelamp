@@ -1,4 +1,4 @@
-import { Block, El, Run, Script, TitlePage, block, formatCue, isBlank, looksLikeHeading, parseCue, textOf, upper } from './script';
+import { duals, Block, El, Run, Script, TitlePage, block, formatCue, isBlank, looksLikeHeading, parseCue, textOf, upper } from './script';
 
 // ---------- emphasis: ***, **, *, _ act as on/off switches ----------
 export function parseInline(src: string): Run[] {
@@ -110,7 +110,7 @@ export function parseFountain(input: string): Script & { skipped: number } {
     if (l[0] === '>') { add2('transition', l.slice(1).trim()); i++; continue; }
     if (alone && blankAt(i + 1) && (TRANSITION.test(l) || FADES.test(l))) { add2('transition', l); i++; continue; }
     if (l[0] === '@' || (alone && l[0] !== '!' && !blankAt(i + 1) && isCue(l))) {
-      add2('character', formatCueSafe(l.replace(/^@/, '').replace(/\s*\^$/, '')));
+      add2('character', formatCueSafe(l.replace(/^@/, '').replace(/\s*\^$/, ''))); if (/\^$/.test(l)) blocks.at(-1)!.dual = true;
       i++;
       let speech: string[] = [];
       const flush = () => { if (speech.length) add2('dialogue', speech.join('\n')); speech = []; };
@@ -145,7 +145,7 @@ export function toFountain(s: Script): string {
 }
 export function blocksToFountain(blocks: Block[]): string {
   let out = '';
-  let prev: El | null = null;
+  let prev: El | null = null; const seconds = new Set(duals(blocks).map(d => blocks[d.b]));
   for (const [n, b] of blocks.entries()) {
     const plain = textOf(b);
     if (isBlank(b.el, plain)) continue;
@@ -158,6 +158,7 @@ export function blocksToFountain(blocks: Block[]): string {
     if (b.el === 'transition' && !(TRANSITION.test(flat) && line === flat) && !FADES.test(line)) line = '> ' + line;
     if (b.el === 'character' && (!isCue(line) || looksLikeHeading(flat) || /^[!@.>#=~]/.test(line))) line = '@' + line;
     if (b.el === 'character' && !blocks[n + 1]?.runs.length && line[0] !== '@') line = '@' + line;
+    if (seconds.has(b)) line += ' ^';
     if (b.el === 'paren' && !/^\(.*\)$/s.test(line)) line = `(${line.replace(/^\(|\)$/g, '')})`;
     if (speech) line = line.split('\n').map((x, k, a) => (x.trim() ? (k < a.length - 1 ? x + '  ' : x) : '  ')).join('\n'); // two spaces: this break is meant
     if (b.el === 'action') {
@@ -214,7 +215,7 @@ function readTight(lines: string[]): Block[] {
       if (looksLikeHeading(l) && l.length < 90) { put('scene', l.replace(/\s*#[^#]+#$/, '')); k++; continue; }
       if (TRANSITION.test(l) || FADES.test(l)) { put('transition', l); k++; continue; }
       if (l[0] === '@' || (maybeCue(l) && next && !maybeCue(next) && !looksLikeHeading(next))) {
-        put('character', formatCueSafe(l.replace(/^@/, ''))); k++;
+        put('character', formatCueSafe(l.replace(/^@/, '').replace(/\s*\^$/, ''))); if (/\^$/.test(l)) out.at(-1)!.dual = true; k++;
         for (let said = 0; k < group.length; ) {
           const d = group[k].trim();
           if (isAside(d) && (!said || (group[k + 1] && !whole))) { put('paren', d); k++; continue; }

@@ -2,7 +2,7 @@
 import { type Block, textOf } from './script';
 
 export type Op = { kind: 'same'; a: number; b: number } | { kind: 'change'; a: number; b: number } | { kind: 'cut'; a: number } | { kind: 'add'; b: number };
-const key = (b: Block) => `${b.el}|${textOf(b).trim()}`, marked = (b: Block) => key(b) + JSON.stringify(b.runs.map(r => [r.t.length, !!r.b, !!r.i, !!r.u]));
+const key = (b: Block) => `${b.el}|${textOf(b).trim()}`, marked = (b: Block) => key(b) + (b.dual ? '^' : '') + JSON.stringify(b.runs.map(r => [r.t.length, !!r.b, !!r.i, !!r.u]));
 
 /** The longest run of things both lists share, in order, as pairs of positions. */
 export function shared(a: string[], b: string[]): [number, number][] {

@@ -212,6 +212,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     view.focus();
   } });
   const ext = ([['V.O.', 'Voice over: we hear them, but they are not in the scene'], ['O.S.', 'Off screen: they are nearby, but we cannot see them']] as const).map(([x, t]) => btn(x, t, () => { cmd.step(view.state); cmd.toggleExtension(view, x); view.focus(); }, { class: 'seg', 'aria-label': x, 'data-lesson': 'voices' }));
+  const atOnce = () => { if (!cmd.toggleDual(view)) toast('Put the cursor in one of two speeches that follow each other, then try again.'); view.focus(); }, dualBtn = btn('At once', 'These two talk at the same time, side by side. It pairs this speech with the one before it.', atOnce, { class: 'seg dual-button', 'aria-pressed': 'false' });
   const CUTS: Record<string, string> = { 'FADE IN:': 'The picture appears from black, usually the very first thing in a script', 'CUT TO:': 'An ordinary cut to the next scene', 'SMASH CUT TO:': 'A sudden, jarring cut, often for shock or a joke', 'DISSOLVE TO:': 'One picture melts into the next, often to show time passing', 'FADE OUT.': 'The picture goes to black, usually at the end' };
   const cuts = TRANSITIONS.map(t => btn(t.replace(/[:.]$/, ''), CUTS[t], () => { const c = cmd.current(view.state); cmd.step(view.state); cmd.setLineText(view, c.index, t); endOfLine(); }, { class: 'seg', 'data-cut': t, 'data-lesson': t.startsWith('FADE') ? 'open-and-close' : 'transitions' }));
   // ---------- scene colors (optional, just to organize; never exported) ----------
@@ -243,7 +244,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   }, { class: 'quiet color-button' });
   const groups: Partial<Record<El, HTMLElement>> = {
     scene: h('div', { class: 'context' }, h('div', { class: 'segs' }, places), locationBox, locationList, timeBox, colorBtn),
-    character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => { renameCharacter(); }, { class: 'quiet', 'data-lesson': 'same-names' })),
+    character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext, dualBtn), btn('Rename…', 'Rename this character everywhere', () => { renameCharacter(); }, { class: 'quiet', 'data-lesson': 'same-names' })),
     transition: h('div', { class: 'context' }, h('div', { class: 'segs' }, cuts)),
   };
   const cueBtn = btn('Cue', 'Add music, a sound or a light change on its own line. Or type “music: soft piano” and press Enter.', e => menu(e.currentTarget as HTMLElement, [
@@ -416,7 +417,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       if (cue.name && !names.includes(cue.name)) names.unshift(cue.name);
       setOptions(whoBox, [['', "Who's talking?"], ...names.map(n => [n, n] as [string, string]), ['+', '＋ New character…']]);
       whoBox.value = cue.name;
-      ext.forEach(b => { b.classList.toggle('on', cue.ext.includes(b.textContent!)); b.disabled = !cue.name; });
+      ext.forEach(b => { b.classList.toggle('on', cue.ext.includes(b.textContent!)); b.disabled = !cue.name; }); const pair = cmd.dualAt(view.state); dualBtn.disabled = !pair; dualBtn.classList.toggle('on', !!pair?.on); dualBtn.setAttribute('aria-pressed', String(!!pair?.on));
     }
     if (c.el === 'transition') cuts.forEach(b => b.classList.toggle('on', upper(c.text.trim()) === b.dataset.cut));
     markButtons.forEach((b, i) => { const m = [schema.marks.strong, schema.marks.em, schema.marks.underline][i], s = state.selection; b.classList.toggle('on', s.empty ? !!m.isInSet(state.storedMarks ?? s.$from.marks()) : state.doc.rangeHasMark(s.from, s.to, m)); });
@@ -496,6 +497,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'export-actors': forActors(); return true;
         case 'export-contest': forContest(); return true;
         case 'export-personal': forMe(); return true;
+        case 'dual': atOnce(); return true;
         case 'cue-music': cmd.addCue(view, CUES.music); return true;
         case 'cue-sound': cmd.addCue(view, CUES.sound); return true;
         case 'cue-lights': cmd.addCue(view, CUES.lights); return true;

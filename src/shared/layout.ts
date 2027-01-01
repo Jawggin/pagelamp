@@ -1,7 +1,7 @@
 // The one source of truth for pages. The editor draws its page breaks from this,
 // and the PDF prints it line by line, so the two always agree.
 import breaks from './breaks.json';
-import { Block, El, Run, contdCue, isCaps, opensLeft, upper } from './script';
+import { Block, El, Run, contdCue, duals, isCaps, opensLeft, upper } from './script';
 
 export const ROWS = 54;            // 9 inches of 12pt lines
 export const COLS = 60;            // 6 inches at 10 characters per inch
@@ -13,6 +13,10 @@ export const GEOMETRY: Record<El, { col: number; width: number; space: number }>
   dialogue:   { col: 10, width: 35, space: 0 },
   transition: { col: 30, width: 30, space: 1 }, // right aligned
 };
+
+/** Two people at once: each gets a column of its own. */
+export const DUAL = { right: 32, most: 40, character: { col: 8, width: 20 }, paren: { col: 4, width: 20 }, dialogue: { col: 0, width: 28 } };
+export interface Dual { a: number; b: number; end: number; left: number; right: number } // lines of the script, then how many rows each side takes
 
 export interface Placed {
   row: number; col: number; el: El;
@@ -27,6 +31,7 @@ export interface Layout {
   minutes: number;
   /** How far down the last real page it gets, in lines from the top of the first. */
   rows: number;
+  duals: Dual[];
 }
 
 /** Greedy wrap. Matches how the browser wraps the same text in the same width. */
@@ -80,12 +85,14 @@ export function sliceRuns(runs: Run[], from: number, to: number, caps = false): 
 }
 
 type W = { block: number; el: El; from: number; to: number; first: boolean; last: boolean; runs: Run[]; len: number };
-const cache = new WeakMap<Block, { from: number; to: number; runs: Run[]; len: number }[]>();
-function wrapped(b: Block, block: number): W[] {
+type Wrapped = { from: number; to: number; runs: Run[]; len: number }[];
+const wide = new WeakMap<Block, Wrapped>(), narrow = new WeakMap<Block, Wrapped>();
+function wrapped(b: Block, block: number, half = false): W[] {
+  const cache = half ? narrow : wide;
   let c = cache.get(b);
   if (!c) {
     const text = b.runs.map(r => r.t).join('');
-    c = wrap(text, GEOMETRY[b.el].width).map(([from, to]) => {
+    c = wrap(text, half ? DUAL[b.el as 'dialogue'].width : GEOMETRY[b.el].width).map(([from, to]) => {
       const end = from + text.slice(from, to).trimEnd().length;
       return { from, to, runs: sliceRuns(b.runs, from, end, isCaps(b.el)), len: end - from };
     });
@@ -94,15 +101,20 @@ function wrapped(b: Block, block: number): W[] {
   return c.map((l, i) => ({ ...l, block, el: b.el, first: i === 0, last: i === c!.length - 1 }));
 }
 
-interface Unit { kind: 'heading' | 'speech' | 'plain'; el: El; cue: W[]; body: W[]; blank: boolean }
+interface Unit { kind: 'heading' | 'speech' | 'plain' | 'dual'; el: El; cue: W[]; body: W[]; blank: boolean } // for two at once, cue is the left side and body the right
 
 export function layout(blocks: Block[]): Layout {
   let lastReal = blocks.length - 1;
   while (lastReal >= 0 && !blocks[lastReal].runs.some(r => r.t.trim())) lastReal--;
 
   // A cue and everything said under it travel together.
-  const units: Unit[] = [];
+  const units: Unit[] = [], both: Dual[] = [], pairs = new Map(duals(blocks).map(d => [d.a, d]));
   for (let i = 0; i < blocks.length; i++) {
+    const d = pairs.get(i);
+    if (d) {
+      const half = (a: number, b: number) => blocks.slice(a, b).flatMap((x, n) => wrapped(x, a + n, true)), cue = half(d.a, d.b), body = half(d.b, d.end);
+      if (Math.max(cue.length, body.length) <= DUAL.most) { units.push({ kind: 'dual', el: 'character', cue, body, blank: false }); both.push({ ...d, left: cue.length, right: body.length }); i = d.end - 1; continue; } // longer than that, they go one after the other
+    }
     const b = blocks[i], w = wrapped(b, i), blank = !b.runs.some(r => r.t.trim());
     if (b.el === 'character' || b.el === 'dialogue' || b.el === 'paren') {
       const u: Unit = { kind: 'speech', el: b.el, cue: b.el === 'character' ? w : [], body: b.el === 'character' ? [] : w, blank: false };
@@ -145,6 +157,7 @@ export function layout(blocks: Block[]): Layout {
   };
   const canStart = (i: number, avail: number): boolean => {
     const u = units[i];
+    if (u.kind === 'dual') return Math.max(u.cue.length, u.body.length) <= avail;
     if (u.kind === 'speech') {
       const need = u.cue.length + (u.body.length ? 0 : 1);
       return u.body.length ? splitSpeech(u.cue.length, u.body, avail) > 0 : need <= avail;
@@ -163,6 +176,11 @@ export function layout(blocks: Block[]): Layout {
     let space = page.used ? GEOMETRY[u.el].space : 0;
     if (page.used && !canStart(i, ROWS - page.used - space)) { newPage(); space = 0; }
     page.used += space;
+    if (u.kind === 'dual') {
+      const from = page.used;
+      for (const [side, at] of [[u.cue, 0], [u.body, DUAL.right]] as const) side.forEach((w, n) => page.lines.push({ row: from + n, col: at + DUAL[w.el as 'dialogue'].col, el: w.el, kind: 'text', block: w.block, from: w.from, to: w.to, runs: w.runs }));
+      page.used = from + Math.max(u.cue.length, u.body.length); return;
+    }
     if (u.kind !== 'speech') {
       let rest = u.body;
       while (rest.length) {
@@ -188,9 +206,9 @@ export function layout(blocks: Block[]): Layout {
   });
 
   let count = 1, lastRow = 0;
-  pages.forEach((p, n) => p.lines.forEach(l => { if (l.kind === 'text' && l.block <= lastReal) { count = n + 1; lastRow = l.row + 1; } }));
+  pages.forEach((p, n) => p.lines.forEach(l => { if (l.kind === 'text' && l.block <= lastReal) { lastRow = count === n + 1 ? Math.max(lastRow, l.row + 1) : l.row + 1; count = n + 1; } }));
   const minutes = lastReal < 0 ? 0 : Math.max(1, Math.round(count - 1 + lastRow / ROWS));
-  return { pages, count, minutes, rows: lastReal < 0 ? 0 : (count - 1) * ROWS + lastRow };
+  return { pages, count, minutes, rows: lastReal < 0 ? 0 : (count - 1) * ROWS + lastRow, duals: both };
 }
 
 /** The pages to print: same layout, without blank lines trailing off the end. */

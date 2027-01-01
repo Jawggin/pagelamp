@@ -1,13 +1,13 @@
 // The whole script at a glance: how long each scene runs, who is in it, and who goes quiet.
 import { type Person, castIn } from './cast';
 import { type Line, upper } from './script';
-import { sayTime, seconds } from './time';
+import { sayTime, times } from './time';
 export interface MapScene { n: number; line: number; text: string; secs: number; at: number; talk: number; color: string; dark: boolean }
 export interface MapPerson { name: string; words: number; share: number; lines: number[]; away?: { from: number; to: number; secs: number } }
 export interface StoryMap { secs: number; scenes: MapScene[]; people: MapPerson[]; facts: string[] }
 export function storyMap(lines: (Line & { color?: string })[]): StoryMap {
-  const scenes: MapScene[] = []; let at = 0, talk = 0;
-  lines.forEach((l, i) => { if (l.el === 'scene') { scenes.push({ n: scenes.length, line: i, text: upper(l.text.trim()) || 'NEW SCENE', secs: 0, at, talk: 0, color: l.color ?? '', dark: /\b(NIGHT|MIDNIGHT|EVENING|DUSK)\b/i.test(l.text) }); talk = 0; } const s = seconds(l.el, l.text); at += s; const now = scenes.at(-1); if (now) { now.secs += s; if (l.el === 'dialogue') talk += s; now.talk = talk; } });
+  const scenes: MapScene[] = [], took = times(lines); let at = 0, talk = 0;
+  lines.forEach((l, i) => { if (l.el === 'scene') { scenes.push({ n: scenes.length, line: i, text: upper(l.text.trim()) || 'NEW SCENE', secs: 0, at, talk: 0, color: l.color ?? '', dark: /\b(NIGHT|MIDNIGHT|EVENING|DUSK)\b/i.test(l.text) }); talk = 0; } const s = took[i]; at += s; const now = scenes.at(-1); if (now) { now.secs += s; if (l.el === 'dialogue') talk += s; now.talk = talk; } });
   const cast = castIn(lines), all = cast.reduce((n, p) => n + p.words, 0);
   const people = cast.filter(p => p.speeches.length).map((p: Person): MapPerson => {
     const per = scenes.map(() => 0); p.scenes.forEach(s => { if (s.scene >= 0) per[s.scene] = Math.max(.5, s.speeches); }); let away: MapPerson['away'], last = -1; // named without speaking still counts as being there

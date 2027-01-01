@@ -2,7 +2,7 @@ import { Fragment, Node, Slice } from 'prosemirror-model';
 import { Command, EditorState, TextSelection, Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { undo as yUndo, redo as yRedo, yUndoPluginKey } from 'y-prosemirror';
-import { El, ELEMENTS, Line, NEXT, charactersIn, convertPlain, formatCue, isBlank, isCaps, parseCue, suggestSpeaker, upper } from '../shared/script';
+import { El, ELEMENTS, Line, NEXT, charactersIn, convertPlain, duals, formatCue, isBlank, isCaps, parseCue, suggestSpeaker, upper } from '../shared/script';
 import { line, schema } from './schema';
 
 export interface Cur { index: number; pos: number; node: Node; el: El; text: string; offset: number; blank: boolean }
@@ -15,7 +15,7 @@ export function current(state: EditorState): Cur {
 const linesCache = new WeakMap<Node, Line[]>();
 export function lines(doc: Node): Line[] {
   let l = linesCache.get(doc);
-  if (!l) { l = []; doc.forEach(n => l!.push({ el: n.attrs.el, text: n.textContent })); linesCache.set(doc, l); }
+  if (!l) { l = []; doc.forEach(n => l!.push({ el: n.attrs.el, text: n.textContent, ...(n.attrs.dual && { dual: true }) })); linesCache.set(doc, l); }
   return l;
 }
 export const posOf = (doc: Node, index: number) => { let p = 0; for (let i = 0; i < index; i++) p += doc.child(i).nodeSize; return p; };
@@ -238,6 +238,17 @@ export function toggleExtension(view: EditorView, ext: string) {
   const other = ['V.O.', 'O.S.', 'O.C.'];
   const rest = cue.ext.filter(e => !other.includes(e));
   setLineText(view, i, formatCue({ name: cue.name, ext: cue.ext.includes(ext) ? rest : [ext, ...rest] }));
+}
+/** Which two speeches the cursor could put side by side: the line to mark, and whether it is already marked. */
+export function dualAt(state: EditorState): { cue: number; on: boolean } | null {
+  const all = lines(state.doc), at = current(state).index, i = cueIndex(state.doc, at); if (i < 0) return null;
+  const had = duals(all).find(d => at >= d.a && at < d.end); if (had) return { cue: had.b, on: true };
+  const fits = (cue: number) => cue > 0 && cue < all.length && all[cue].el === 'character' && duals(all.map((l, n) => (n === cue ? { ...l, dual: true } : l))).some(d => d.b === cue);
+  if (fits(i)) return { cue: i, on: false }; let next = i + 1; while (next < all.length && ['dialogue', 'paren'].includes(all[next].el)) next++; return fits(next) && all[next].text.trim() ? { cue: next, on: false } : null;
+}
+export function toggleDual(view: EditorView): boolean {
+  const d = dualAt(view.state); if (!d) return false; const node = view.state.doc.child(d.cue); step(view.state);
+  view.dispatch(view.state.tr.setNodeMarkup(posOf(view.state.doc, d.cue), null, { ...node.attrs, dual: d.on ? null : true }).scrollIntoView()); step(view.state); return true;
 }
 export function renameCharacter(view: EditorView, from: string, to: string, mentions: boolean, along?: () => void) {
   const { state } = view, tr = state.tr, target = upper(to.trim().replace(/[()]/g, ''));

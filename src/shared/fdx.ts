@@ -1,5 +1,5 @@
 import { DOMParser } from '@xmldom/xmldom';
-import { Block, El, Run, Script, TitlePage, isBlank, isCaps, textOf, upper } from './script';
+import { Block, El, Run, Script, TitlePage, duals, isBlank, isCaps, textOf, upper } from './script';
 import { push } from './fountain';
 
 const TYPES: Record<El, string> = {
@@ -14,8 +14,8 @@ const run = (r: Run, caps = false) => {
 };
 
 export function toFdx(s: Script): string {
-  const body = s.blocks.filter(b => !isBlank(b.el, textOf(b)))
-    .map(b => `    <Paragraph Type="${TYPES[b.el]}">${b.runs.map(r => run(r, isCaps(b.el))).join('')}</Paragraph>`).join('\n');
+  const seen = s.blocks.filter(b => !isBlank(b.el, textOf(b))), both = duals(seen), starts = new Set(both.map(d => d.a)), ends = new Set(both.map(d => d.end - 1));
+  const body = seen.map((b, i) => `${starts.has(i) ? '    <Paragraph>\n    <DualDialogue>\n' : ''}    <Paragraph Type="${TYPES[b.el]}">${b.runs.map(r => run(r, isCaps(b.el))).join('')}</Paragraph>${ends.has(i) ? '\n    </DualDialogue>\n    </Paragraph>' : ''}`).join('\n');
   const t = s.titlePage;
   const p = (text: string, align = 'Center') => text.split('\n').map(l => `      <Paragraph Alignment="${align}" Type="General"><Text>${esc(l)}</Text></Paragraph>`).join('\n');
   const title = !t.include ? '' : `
@@ -48,7 +48,7 @@ export function parseFdx(xml: string): Script & { skipped: number } {
   const walk = (content: N) => {
     for (const p of kids(content, 'Paragraph')) {
       const dual = kids(p, 'DualDialogue')[0];
-      if (dual) { walk(dual); continue; }
+      if (dual) { const from = blocks.length; walk(dual); const second = blocks.slice(from).filter(b => b.el === 'character')[1]; if (second) second.dual = true; continue; }
       skipped += kids(p, 'ScriptNote').length;
       const runs = readRuns(p);
       if (!runs.length) continue;

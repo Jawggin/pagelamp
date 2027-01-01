@@ -18,7 +18,7 @@ export const lineText = (e: Y.XmlElement) => e.toArray().map(t => (t instanceof 
 function toBlock(e: Y.XmlElement): Block {
   const runs: Run[] = [], el = e.getAttribute('el') as El;
   for (const t of e.toArray()) if (t instanceof Y.XmlText) for (const d of t.toDelta()) if (typeof d.insert === 'string') push(runs, { t: d.insert, b: !!d.attributes?.strong, i: !!d.attributes?.em, u: !!d.attributes?.underline });
-  return { el: ELEMENTS.includes(el) ? el : 'action', runs, color: e.getAttribute('color') };
+  return { el: ELEMENTS.includes(el) ? el : 'action', runs, color: e.getAttribute('color'), dual: !!e.getAttribute('dual') };
 }
 /** Move `count` lines starting at `from` so they sit before the line now at `to`. */
 export function moveLines(d: Y.Doc, from: number, count: number, to: number): Map<string, string> {

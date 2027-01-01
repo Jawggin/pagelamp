@@ -2,7 +2,7 @@
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Node } from 'prosemirror-model';
-import { GEOMETRY, Layout, ROWS, layout } from '../shared/layout';
+import { DUAL, GEOMETRY, Layout, ROWS, layout } from '../shared/layout';
 import { opensLeft } from '../shared/script';
 import { docBlocks } from './schema';
 
@@ -29,6 +29,11 @@ function build(doc: Node) {
   const top = (i: number) => decos.push(Decoration.node(starts[i], starts[i] + doc.child(i).nodeSize, { class: 'page-top' }));
   top(0);
   doc.forEach((n, p) => { if (opensLeft(n.attrs.el, n.textContent)) decos.push(Decoration.node(p, p + n.nodeSize, { class: 'opens-left' })); });
+  // The second speaker is lifted up beside the first, and keeps the space the longer of the two needs.
+  for (const d of l.duals) for (let i = d.a; i < d.end; i++) {
+    const right = i >= d.b, style = (i === d.b ? `margin-top:-${d.left * LINE}px;` : '') + (i === d.end - 1 && d.left > d.right ? `padding-bottom:${(d.left - d.right) * LINE}px;` : '');
+    decos.push(Decoration.node(starts[i], starts[i] + doc.child(i).nodeSize, { class: right ? 'dual dual-right' : 'dual', style: `${style}margin-left:${((right ? DUAL.right : 0) + DUAL[doc.child(i).attrs.el as 'dialogue'].col) * CH}px;width:${DUAL[doc.child(i).attrs.el as 'dialogue'].width * CH}px` }));
+  }
   l.pages.forEach((p, n) => {
     if (!n) return;
     const prev = l.pages[n - 1], first = p.lines.find(x => x.kind === 'text'); if (!first) return;

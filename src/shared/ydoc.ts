@@ -12,6 +12,7 @@ export function toElement(b: Block): Y.XmlElement {
   const e = new Y.XmlElement('line');
   e.setAttribute('el', b.el);
   if (b.el === 'scene' && isSceneColor(b.color)) e.setAttribute('color', b.color);
+  if (b.el === 'character' && b.dual) e.setAttribute('dual', true as any);
   if (b.runs.length) {
     const t = new Y.XmlText();
     let at = 0;
@@ -40,7 +41,7 @@ export function readBlocks(doc: Y.Doc): Block[] {
       for (const d of t.toDelta()) if (typeof d.insert === 'string') push(runs, { t: d.insert, b: !!d.attributes?.strong, i: !!d.attributes?.em, u: !!d.attributes?.underline });
     const el = n.getAttribute('el') as El;
     const color = n.getAttribute('color');
-    return { el: ELEMENTS.includes(el) ? el : 'action', runs, ...(el === 'scene' && isSceneColor(color) && { color }) };
+    return { el: ELEMENTS.includes(el) ? el : 'action', runs, ...(el === 'scene' && isSceneColor(color) && { color }), ...(el === 'character' && !!n.getAttribute('dual') && { dual: true }) };
   });
 }
 export function readTitlePage(doc: Y.Doc): TitlePage {
