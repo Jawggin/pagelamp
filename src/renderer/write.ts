@@ -18,6 +18,8 @@ import { blocksToFountain, parsePasted } from '../shared/fountain';
 import { MERGED } from '../shared/sync';
 import { Changes, introduce, person, signEdits } from '../shared/people';
 import { Link } from './link';
+import { BOARD, picturesIn } from '../shared/board';
+import { type Board, board } from './board';
 import { newCode } from '../shared/code';
 import { shareDialog, status as linkStatus } from './share';
 import { together, togetherPlugin } from './together';
@@ -39,7 +41,7 @@ const NAMES: Record<El, [string, string]> = {
   transition: ['Transition', 'Use it when the jump to the next scene matters. Most scenes need none.'],
 };
 const LESSON: Record<El, string> = { scene: 'new-scene', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
-export interface Writer { id: string; offer?: () => Promise<{ code: string; title: string } | null>; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+export interface Writer { id: string; board?: Board; offer?: () => Promise<{ code: string; title: string } | null>; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
 export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session, practice?: (b: Block[]) => void): Writer {
   const { id } = opened.info, doc = session?.doc ?? new Y.Doc(), awareness = session?.awareness ?? new Awareness(doc);
@@ -127,7 +129,12 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     wasWith = withNow;
   };
   const appear = () => { introduce(doc, me()); awareness.setLocalStateField('user', { id: me().id, name: me().name, color: person(doc, me().id)!.color }); };
-  const connect = () => { if (!code) return; link ??= new Link(doc, awareness, code); link.onChange = showLink; appear(); showLink(); };
+  // The board's pictures: shown from this computer, and fetched from a co-writer when one is missing
+  const pane = practice ? undefined : board(doc, id);
+  const shelf = { missing: async () => { const want = picturesIn(doc); if (!want.length) return []; const have = new Set(await api.pictures(id)); return want.filter(n => !have.has(n)); }, find: async (n: string) => (picturesIn(doc).includes(n) ? api.picture(id, n) : null), keep: async (n: string, b: Uint8Array) => { await api.keepPicture(id, n, b); pane?.arrived(); } };
+  const onBoard = () => link?.look();
+  doc.getMap(BOARD).observeDeep(onBoard);
+  const connect = () => { if (!code) return; link ??= new Link(doc, awareness, code); link.shelf = shelf; link.look(); link.onChange = showLink; appear(); showLink(); };
   const onPeople = () => { if (link) appear(); };
   doc.getMap('people').observe(onPeople);
   const sign = (tr: Y.Transaction) => { if (tr.local && tr.origin === ySyncPluginKey && tr.changed.size) signEdits(doc, me()); };
@@ -143,7 +150,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   };
   async function sendFile() {
     introduce(doc, me());
-    const f = await attempt(() => api.exportMergeFile(readTitlePage(doc).title, docId(doc), encode(doc)));
+    const f = await attempt(() => api.exportMergeFile(readTitlePage(doc).title, docId(doc), encode(doc), id));
     if (f) toast('Saved. Send it to your co-writer, and they open it with Import.');
     view.focus();
   }
@@ -383,7 +390,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const commit = () => { if (document.activeElement === title) title.blur(); };
   return {
     id, offer: practice ? undefined : offer, focus: () => view.focus(), quiet: () => voice.stop(),
-    merge: state => { Y.applyUpdate(doc, state, MERGED); },
+    board: pane, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
       const inBox = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
@@ -412,6 +419,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); },
-    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

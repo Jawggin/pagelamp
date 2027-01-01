@@ -1,12 +1,13 @@
 // Scripts on disk: one folder each, holding the document, a small info file and daily backups.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
 import type { Opened, ScriptInfo } from '../shared/api';
 import type { Script } from '../shared/script';
 import { layout } from '../shared/layout';
 import { followMoves } from '../shared/moves';
+import { copyBoard, isPictureName, pictureSize, picturesIn } from '../shared/board';
 import * as ydoc from '../shared/ydoc';
 
 const KEEP = 10;
@@ -72,17 +73,24 @@ export class Library {
       return { info, state: ydoc.save(doc), recovered, ...(seen && { seen: new Uint8Array(Buffer.from(seen, 'base64')) }) };
     });
   }
-  async add(s: Script): Promise<ScriptInfo> {
+  /** `like` is a script whose board comes along. */
+  async add(s: Script, like?: { id: string; doc: Y.Doc }): Promise<ScriptInfo> {
     const id = randomUUID(), t = this.now().getTime();
     await fs.mkdir(this.dir(id), { recursive: true });
     const title = s.titlePage.title || 'Untitled script', doc = ydoc.newDoc({ ...s, titlePage: { ...s.titlePage, title } });
+    if (like) { copyBoard(like.doc, doc); for (const n of picturesIn(doc)) { const b = await this.picture(like.id, n); if (b) await this.keepPicture(id, n, b); } }
     const info = { id, title, created: t, updated: t, pages: layout(s.blocks).count, doc: ydoc.docId(doc) };
     await writeSafely(this.file(id), ydoc.save(doc));
     await this.writeInfo(info);
     return info;
   }
   /** Bring in someone's copy of a script: into mine if I have it, otherwise as a new one. */
-  async receive(state: Uint8Array, code?: string): Promise<ScriptInfo> {
+  async receive(state: Uint8Array, code?: string, pictures: Uint8Array[] = []): Promise<ScriptInfo> {
+    const i = await this.receiveDoc(state, code), want = new Set(picturesIn(ydoc.load(state)));
+    for (const b of pictures) { const n = createHash('sha256').update(b).digest('hex'); if (want.has(n) && pictureSize(b)) await this.keepPicture(i.id, n, b); }
+    return i;
+  }
+  private async receiveDoc(state: Uint8Array, code?: string): Promise<ScriptInfo> {
     const doc = ydoc.load(state), name = ydoc.peekDocId(doc), s = ydoc.readScript(doc);
     if (!name || !s.blocks.length) throw new Error('There is no script in there yet.');
     const mine = await this.findDoc(name);
@@ -121,6 +129,25 @@ export class Library {
       await this.writeInfo({ ...old, ...(doc && { doc }), title: String(i.title).trim().slice(0, 200) || 'Untitled script', pages: i.pages, updated: this.now().getTime() });
     });
   }
+  // ---------- the board's pictures ----------
+  private shelf(id: string) { return path.join(this.dir(id), 'pictures'); }
+  private pictureFile(id: string, name: string) { if (!isPictureName(name)) throw new Error('Bad picture name'); return path.join(this.shelf(id), name + '.webp'); }
+  /** Kept only if it is a picture and its name is its fingerprint. */
+  async keepPicture(id: string, name: string, bytes: Uint8Array) {
+    const f = this.pictureFile(id, name);
+    if (!(bytes instanceof Uint8Array) || !pictureSize(bytes) || createHash('sha256').update(bytes).digest('hex') !== name) throw new Error('That picture could not be saved.');
+    if (await fs.stat(f).catch(() => null)) return;
+    await fs.mkdir(this.shelf(id), { recursive: true }); await writeSafely(f, bytes);
+  }
+  async picture(id: string, name: string): Promise<Uint8Array | null> { const f = this.pictureFile(id, name); try { return new Uint8Array(await fs.readFile(f)); } catch { return null; } }
+  async pictures(id: string): Promise<string[]> { return (await fs.readdir(this.shelf(id)).catch(() => [] as string[])).filter(n => n.endsWith('.webp')).map(n => n.slice(0, -5)).filter(isPictureName); }
+  /** Throw out pictures that have been off the board, and out of every backup, for more than a day. */
+  private async tidyPictures(id: string) {
+    const have = await this.pictures(id); if (!have.length) return;
+    const used = new Set<string>();
+    for (const f of [this.file(id), ...(await this.backups(id)).map(d => path.join(this.dir(id), 'backups', d + '.bin'))]) picturesIn(ydoc.load(new Uint8Array(await fs.readFile(f)))).forEach(n => used.add(n)); // one unreadable copy stops the tidying
+    for (const n of have) if (!used.has(n) && this.now().getTime() - (await fs.stat(this.pictureFile(id, n))).mtimeMs > 864e5) await fs.rm(this.pictureFile(id, n));
+  }
   /** The first save of each day keeps a copy of how the script stood before it. */
   private async backup(id: string) {
     const dir = path.join(this.dir(id), 'backups'), f = path.join(dir, today(this.now()) + '.bin');
@@ -128,6 +155,7 @@ export class Library {
     await fs.mkdir(dir, { recursive: true });
     await writeSafely(f, await fs.readFile(this.file(id)));
     for (const d of (await this.backups(id)).slice(KEEP)) await fs.rm(path.join(dir, d + '.bin'));
+    await this.tidyPictures(id).catch(() => {});
   }
   /** Newest first. */
   async backups(id: string): Promise<string[]> {
@@ -136,9 +164,9 @@ export class Library {
   }
   async openBackup(id: string, date: string) {
     if (!DATE.test(date)) throw new Error('Bad date');
-    const s = ydoc.readScript(ydoc.load(new Uint8Array(await fs.readFile(path.join(this.dir(id), 'backups', date + '.bin')))));
+    const doc = ydoc.load(new Uint8Array(await fs.readFile(path.join(this.dir(id), 'backups', date + '.bin')))), s = ydoc.readScript(doc);
     s.titlePage.title = `${s.titlePage.title || 'Untitled script'} (backup ${date})`;
-    return this.add(s);
+    return this.add(s, { id, doc });
   }
   async rename(id: string, title: string) {
     const t = title.trim().slice(0, 200); if (!t) return;
@@ -147,9 +175,9 @@ export class Library {
     await this.save(id, ydoc.save(doc), { title: t, pages: info.pages }, false);
   }
   async duplicate(id: string) {
-    const s = ydoc.readScript(ydoc.load((await this.open(id, false)).state));
+    const doc = ydoc.load((await this.open(id, false)).state), s = ydoc.readScript(doc);
     s.titlePage.title = `${s.titlePage.title || 'Untitled script'} copy`;
-    return this.add(s);
+    return this.add(s, { id, doc });
   }
   async setDismissed(id: string, keys: string[]) {
     return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), dismissed: keys.map(String).slice(-500) }); });

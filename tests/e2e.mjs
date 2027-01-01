@@ -3,8 +3,9 @@
 //   npm run e2e -- typing  just one
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { startRelay } from './relay.mjs';
@@ -117,6 +118,54 @@ const scenarios = {
     await t.menu('zoom-reset'); await p.waitForTimeout(100); const moved = await p.evaluate(() => { const s = document.querySelector('.scroller'), r = s.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 200; s.scrollTop = 500; const spot = () => { const b = document.querySelector('.sheet').getBoundingClientRect(), z = b.width / 816; return (y - b.top) / z; }, was = spot(); for (let i = 0; i < 20; i++) s.dispatchEvent(new WheelEvent('wheel', { deltaY: -2, ctrlKey: true, clientX: x, clientY: y, cancelable: true, bubbles: true })); return [Math.abs(spot() - was), document.querySelector('.zoom-now').textContent]; }); assert(moved[0] < 4, `moved ${moved[0]}`); eq(moved[1], '149%');
     await t.menu('zoom-fit'); await p.waitForTimeout(500); eq(await p.evaluate(() => { const s = document.querySelector('.scroller'); return s.scrollWidth <= s.clientWidth; }), true); const kept = await now(); await t.shot('zoom-fit');
     await t.saved(); eq(t.errors, []); await t.app.close(); t = await launch(dir); p = t.p; await p.locator('.home button:has-text("Untitled"), .home li button, .card').first().click(); await p.waitForSelector('.script'); eq(await p.textContent('.zoom-now'), kept); await t.app.close();
+  },
+
+  async board(dir) {
+    let t = await launch(dir), { p } = t; eq(await p.isDisabled('.tabs >> text=Board'), true); await t.fresh(); await t.type('int. harbor night'); await t.press('Enter'); await t.type('Fog.');
+    const tab = n => p.click(`.tabs >> text=${n}`), cmd = async c => { await t.menu(c); await p.waitForTimeout(80); }, undo = () => cmd('undo'), boxes = () => p.evaluate(() => [...document.querySelectorAll('.board-item')].map(e => [e.className.includes('note') ? 'note' : 'picture', e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight]));
+    const loaded = n => until(() => p.evaluate(n => { const i = [...document.querySelectorAll('.board-picture img')]; return i.length === n && i.every(x => x.complete && x.naturalWidth > 0); }, n), `${n} pictures showing`);
+    await tab('Board'); eq(await p.isVisible('.board-empty'), true); await t.shot('board-empty');
+    // A big photo, a small see-through PNG, and something that is not a picture
+    const [wide, tall] = await p.evaluate(async () => { const make = async (w, h, a, b, type) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), f = g.createLinearGradient(0, 0, w, h); f.addColorStop(0, a); f.addColorStop(1, b); g.fillStyle = f; g.fillRect(0, 0, w, h); return c.toDataURL(type).split(',')[1]; }; return [await make(3200, 1800, '#1d3557', '#e9c46a', 'image/jpeg'), await make(300, 500, '#264653', '#e76f51', 'image/png')]; });
+    const files = [{ name: 'harbor.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(wide, 'base64') }, { name: 'coat.png', mimeType: 'image/png', buffer: Buffer.from(tall, 'base64') }];
+    await p.setInputFiles('.board input[type=file]', files); await loaded(2); eq(await p.isVisible('.board-empty'), false);
+    const two = await boxes(); eq(two[0].slice(3), [280, 158]); assert(two[0][1] + two[0][3] <= two[1][1] || two[0][2] + two[0][4] <= two[1][2], 'they overlap');
+    const shelf = () => { const s = path.join(dir, 'scripts'), id = readdirSync(s)[0]; return readdirSync(path.join(s, id, 'pictures')).map(f => readFileSync(path.join(s, id, 'pictures', f))); };
+    assert(shelf().every(b => b.length < 1e6 && b.subarray(8, 12).toString() === 'WEBP')); eq(await p.evaluate(() => Math.max(...[...document.querySelectorAll('.board-picture img')].map(i => i.naturalWidth))), 1600);
+    await p.setInputFiles('.board input[type=file]', [{ name: 'notes.pdf', mimeType: 'image/png', buffer: Buffer.from('not a picture') }]); await p.waitForSelector('.toast.bad'); assert.match(await p.textContent('.toast'), /not a picture/); eq((await boxes()).length, 2);
+    // An iPhone photo, which only the system can open
+    if (process.platform === 'darwin') { const j = path.join(dir, 'a.jpg'), q = path.join(dir, 'phone.heic'); writeFileSync(j, files[0].buffer); execFileSync('sips', ['-s', 'format', 'heic', j, '--out', q], { stdio: 'ignore' }); await p.setInputFiles('.board input[type=file]', q); await loaded(3); await undo(); eq(await boxes(), two); }
+    // Drag, resize, undo. A picture keeps its shape.
+    const pull = async (sel, dx, dy) => { const b = await p.locator(sel).boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await p.mouse.move(b.x + b.width / 2 + dx / 2, b.y + b.height / 2 + dy / 2); await p.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy); await p.mouse.up(); };
+    const first = '.board-item >> nth=0'; await pull(first, 120, 200); let b = (await boxes())[0]; eq(b.slice(1, 3), [two[0][1] + 120, two[0][2] + 200]); await pull(`${first} >> .board-grip`, 140, 79); b = (await boxes())[0]; eq(b.slice(3), [420, 237]);
+    await undo(); eq((await boxes())[0].slice(3), [280, 158]); await undo(); eq(await boxes(), two); await cmd('redo'); eq((await boxes())[0].slice(1, 3), [two[0][1] + 120, two[0][2] + 200]);
+    // Notes: typed, moved with the keyboard, edited again
+    await p.click('.board .bar >> text=Add note'); await t.type('Cold blue light.'); await t.press('Escape'); await until(async () => (await boxes()).length === 3, 'note'); const n = (await boxes())[2]; await t.press('ArrowRight', 'Shift+ArrowDown'); eq((await boxes())[2].slice(1, 3), [n[1] + 10, n[2] + 50]);
+    await p.dblclick('.board-note'); await t.type(' Wet stone.'); await t.press('Escape'); eq(await p.inputValue('.board-note textarea'), 'Cold blue light. Wet stone.'); await t.shot('board');
+    // Remove with the key and with the button, and bring back
+    await t.press('Backspace'); eq((await boxes()).length, 2); await undo(); eq((await boxes()).length, 3); eq(await p.inputValue('.board-note textarea'), 'Cold blue light. Wet stone.'); await p.locator('.board-note').focus(); await p.click('.board-note .board-remove'); eq((await boxes()).length, 2); await undo();
+    // Paste a picture, and words
+    await t.app.evaluate(({ clipboard, ClipboardItem }, s) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([Buffer.from(s, 'base64')], { type: 'image/png' }) })]), tall); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.paste()); await loaded(3);
+    await t.clip('Salt on everything'); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.paste()); await until(async () => (await boxes()).length === 5, 'pasted note');
+    // Size, and seeing everything
+    await cmd('zoom-out'); eq(await p.textContent('.board .zoom-now'), '75%'); await pull(first, 75, 0); await cmd('zoom-fit'); eq(await p.evaluate(() => { const s = document.querySelector('.board-scroller').getBoundingClientRect(); return [...document.querySelectorAll('.board-item')].every(e => { const r = e.getBoundingClientRect(); return r.left >= s.left - 1 && r.top >= s.top - 1 && r.right <= s.right + 1 && r.bottom <= s.bottom + 1; }); }), true);
+    // The script underneath is untouched, undo there is its own, and nothing of the board is exported
+    await tab('Script'); eq((await t.lines()).map(l => l[1]), ['INT. HARBOR - NIGHT', 'Fog.']); assert(!/Salt|Cold|RIFF/.test((await t.exported('export-fountain', path.join(dir, 'x.fountain'))).toString()));
+    await tab('Learn'); await tab('Board'); const all = (await boxes()).sort(); await tab('Script'); await t.saved(); eq(t.errors, []); await t.app.close();
+    t = await launch(dir); p = t.p; await p.locator('.card-open').first().click(); await p.waitForSelector('.script'); await t.menu('board'); await loaded(3); eq((await boxes()).sort(), all); eq(t.errors, []); await t.app.close();
+  },
+
+  async boards(dir) {
+    const relay = await startRelay(), [a, b, code] = await two(dir, relay); const png = (t, c) => t.p.evaluate(c => { const x = document.createElement('canvas'); x.width = 900; x.height = 700; const g = x.getContext('2d'); for (let i = 0; i < 4000; i++) { g.fillStyle = `hsl(${c + Math.random() * 40} 60% ${Math.random() * 90}%)`; g.fillRect(Math.random() * 900, Math.random() * 700, 30, 30); } return x.toDataURL('image/png').split(',')[1]; }, c);
+    const add = async (t, name, hue) => t.p.setInputFiles('.board input[type=file]', [{ name, mimeType: 'image/png', buffer: Buffer.from(await png(t, hue), 'base64') }]), tab = (t, n) => t.p.click(`.tabs >> text=${n}`);
+    const showing = (t, n) => until(() => t.p.evaluate(n => { const i = [...document.querySelectorAll('.board-picture img')]; return i.length === n && i.every(x => x.complete && x.naturalWidth > 0); }, n), `${n} pictures`, 20000), look = t => t.p.evaluate(() => [...document.querySelectorAll('.board-item')].map(e => [e.dataset.id, e.offsetLeft, e.offsetTop, e.offsetWidth, e.querySelector('textarea')?.value ?? '']).sort());
+    await tab(a, 'Board'); await add(a, 'one.png', 10); await showing(a, 1); // on the board before Ben ever joins
+    await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); await tab(b, 'Board'); await showing(b, 1); await add(b, 'two.png', 200); await showing(a, 2);
+    await b.p.click('.board .bar >> text=Add note'); await b.type('From Ben'); await b.press('Escape'); await until(async () => JSON.stringify(await look(a)) === JSON.stringify(await look(b)) && (await look(a)).length === 3, 'same board');
+    await a.p.locator('.board-picture').first().focus(); await a.press('ArrowDown', 'ArrowDown'); await until(async () => JSON.stringify(await look(a)) === JSON.stringify(await look(b)), 'moved for both'); await b.shot('board-shared');
+    // By file instead, to someone who has neither
+    await tab(a, 'Script'); const f = path.join(dir, 'x.pagelamp'); await a.exported('export-merge', f); const c = await launch(path.join(dir, 'c'), relay.url); await c.openFrom(f); await c.p.click('header >> text=Import'); await c.p.waitForSelector('.script'); await tab(c, 'Board'); await showing(c, 2);
+    await finish(relay, a, b, c);
   },
 
   async friends(dir) {

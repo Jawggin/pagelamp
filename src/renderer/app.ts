@@ -12,41 +12,52 @@ import { h, nav, toggleHidden } from './ui';
 
 const root = document.getElementById('app')!;
 if (mac) document.body.classList.add('mac');
-// Two sides, Script and Learn. Learn lies over the script, which stays exactly as it was underneath.
-const over = h('div', { id: 'learn', hidden: true });
-const tab = (name: string, on: boolean) => h('button', { type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false', onmousedown: (e: Event) => e.preventDefault(), onclick: () => showLearn(name === 'Learn') }, name);
-const scriptTab = tab('Script', true), learnTab = tab('Learn', false);
+// Three sides. Board and Learn lie over the script, which stays exactly as it was underneath.
+type Side = 'Script' | 'Board' | 'Learn';
+const over = h('div', { id: 'learn', hidden: true }), boardOver = h('div', { id: 'board', hidden: true });
+const tab = (name: Side, on: boolean) => h('button', { type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false', onmousedown: (e: Event) => e.preventDefault(), onclick: () => show(name) }, name);
+const tabs = { Script: tab('Script', true), Board: tab('Board', false), Learn: tab('Learn', false) };
+let side: Side = 'Script';
 const updates = updateButton(), corner = h('div', { class: 'corner' }, updates.button);
-root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Script or Learn' }, scriptTab, learnTab), corner)); root.after(over);
+root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Script, Board or Learn' }, tabs.Script, tabs.Board, tabs.Learn), corner)); root.after(boardOver, over);
 let learn: ReturnType<typeof learnView> | null = null;
-async function showLearn(on: boolean, lesson?: string) {
-  if (on && !learn) learn = learnView(over, await api.getSettings(), s => { showLearn(false); create(s); });
+const showLearn = (on: boolean, lesson?: string) => show(on ? 'Learn' : 'Script', lesson);
+async function show(to: Side, lesson?: string) {
+  if (to === 'Board' && !writer?.board) return;
+  const on = to === 'Learn'; if (on && !learn) learn = learnView(over, await api.getSettings(), s => { showLearn(false); create(s); });
   if (on && lesson) learn!.open(lesson);
-  if (on) writer?.quiet();
-  over.hidden = !on; root.inert = on;
-  scriptTab.setAttribute('aria-selected', String(!on)); learnTab.setAttribute('aria-selected', String(on));
-  if (on) learn!.focus(); else writer?.focus();
+  if (to !== 'Script') writer?.quiet();
+  const was = side; side = to; over.hidden = !on; boardOver.hidden = to !== 'Board'; root.inert = to !== 'Script';
+  for (const [k, t] of Object.entries(tabs)) t.setAttribute('aria-selected', String(k === to));
+  if (was === 'Board' && to !== 'Board') writer?.board?.show(false);
+  if (on) learn!.focus(); else if (to === 'Board') writer!.board!.show(true); else writer?.focus();
 }
 nav.lesson = id => showLearn(true, id);
 let writer: Writer | null = null, moving = false;
+/** The Board belongs to whichever script is open. */
+function setWriter(w: Writer | null) {
+  if (side === 'Board') show('Script');
+  writer = w; boardOver.replaceChildren(...(w?.board ? [w.board.el] : [])); tabs.Board.disabled = !w?.board; tabs.Board.title = w?.board ? '' : 'Open a script to see its board';
+}
+setWriter(null);
 
 /** Leave the current screen only once everything on it is saved. */
 async function go(next: () => Promise<void>) {
   if (moving) return;
   moving = true;
-  try { if (writer) { await writer.close(); writer = null; } await next(); }
+  try { if (writer) { await writer.close(); setWriter(null); } await next(); }
   catch { await attempt(async () => { throw new Error("Your latest changes couldn't be saved yet, so this script is staying open."); }); }
   finally { moving = false; }
 }
 const receive = () => importScript(open, writer ?? undefined);
 const drawHome = () => home(root, open, () => create(), join, receive);
 const showHome = () => go(drawHome);
-const show = async (get: () => Promise<Opened>) => {
+const showScript = async (get: () => Promise<Opened>) => {
   const o = await attempt(get);
-  if (o) writer = write(root, o, await api.getSettings(), showHome); else await drawHome();
+  if (o) setWriter(write(root, o, await api.getSettings(), showHome)); else await drawHome();
 };
-const open = (id: string) => void go(() => show(() => api.open(id)));
-const create = (s?: Script) => void go(() => show(() => api.create(s)));
+const open = (id: string) => void go(() => showScript(() => api.open(id)));
+const create = (s?: Script) => void go(() => showScript(() => api.create(s)));
 
 async function join(code?: string) {
   const settings = await api.getSettings(), c = code ?? (await joinDialog(settings)); if (!c) return;
@@ -54,7 +65,7 @@ async function join(code?: string) {
   if (have) { open(have.id); return; }
   await go(async () => {
     await api.setJoin(c, true);
-    writer = waitToJoin(root, c, settings, (o, s) => { writer = write(root, o, settings, showHome, s); }, showHome);
+    setWriter(waitToJoin(root, c, settings, (o, s) => { setWriter(write(root, o, settings, showHome, s)); }, showHome));
   });
 }
 
@@ -64,6 +75,8 @@ api.onMenu(c => {
   if (c === 'friends') { if (!document.querySelector('dialog[open]')) friends?.show(); return; }
   if (c === 'hidden') { toggleHidden(); return; }
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
+  if (c === 'board') { if (!document.querySelector('dialog[open]')) show(side === 'Board' ? 'Script' : 'Board'); return; }
+  if (side === 'Board') { if (writer!.board!.menu(c)) return; show('Script'); }
   if (c.startsWith('zoom') && !over.hidden) return; // the page is not on show
   if (!over.hidden) { if (['undo', 'redo', 'find'].includes(c)) { learn!.menu(c); return; } showLearn(false); }
   if (writer?.menu(c)) return;

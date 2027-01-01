@@ -5,6 +5,7 @@ import type * as Y from 'yjs';
 import type { Awareness } from 'y-protocols/awareness';
 import { roomFor } from '../shared/code';
 import { Sync } from '../shared/sync';
+import { PictureShare, type Shelf } from '../shared/pictures';
 import { api } from './ui';
 
 export type LinkState = 'connecting' | 'waiting' | 'syncing' | 'connected' | 'offline';
@@ -15,6 +16,11 @@ export class Link {
   onChange: () => void = () => {};
   private sync: Sync | null = null;
   private room: Room | null = null;
+  private pictures: PictureShare | null = null;
+  /** Where the board's pictures are, once the script is open. Until then there are none to give or want. */
+  shelf: Shelf | null = null;
+  /** The board changed, so there may be pictures to ask for. */
+  look() { this.pictures?.look(); }
   private work: Promise<void> = Promise.resolve();
   private closed = false;
   private began = Date.now();
@@ -33,14 +39,17 @@ export class Link {
     const room = joinRoom({ appId: api.app.id, password: this.code, identity: 'none', relayConfig: { warnOnRelayFailure: false, ...(urls && { urls, redundancy: urls.length }) } }, name);
     const wire = room.makeAction<Uint8Array>('sync');
     const sync = new Sync(this.doc, this.awareness, (d, to) => { wire.send(d, to ? { target: to } : undefined).catch(() => {}); }, () => this.update());
-    this.room = room; this.sync = sync;
+    const post = room.makeAction<Uint8Array>('pic');
+    const pictures = new PictureShare({ missing: async () => (await this.shelf?.missing()) ?? [], find: async n => (await this.shelf?.find(n)) ?? null, keep: async (n, b) => { await this.shelf?.keep(n, b); } }, (d, to) => { post.send(d, { target: to }).catch(() => {}); });
+    post.onMessage((d, { peerId }) => { pictures.receive(new Uint8Array(d), peerId); });
+    this.room = room; this.sync = sync; this.pictures = pictures;
     room.onError(e => { if (e.code === 'peer-connect-failed') { this.blocked = true; this.update(); } });
-    room.onPeerJoin(({ peerId }) => { this.blocked = false; sync.join(peerId); });
-    room.onPeerLeave(({ peerId }) => sync.leave(peerId));
+    room.onPeerJoin(({ peerId }) => { this.blocked = false; sync.join(peerId); pictures.join(peerId); });
+    room.onPeerLeave(({ peerId }) => { sync.leave(peerId); pictures.leave(peerId); });
     wire.onMessage((d, { peerId }) => sync.receive(new Uint8Array(d), peerId));
     this.update();
   }
-  private async drop() { const r = this.room; this.sync?.close(); this.sync = null; this.room = null; this.update(); await r?.leave(); }
+  private async drop() { const r = this.room; this.sync?.close(); this.sync = null; this.pictures?.close(); this.pictures = null; this.room = null; this.update(); await r?.leave(); }
   private last = '';
   private update() {
     const relays = Object.values(getRelaySockets()).some(s => s.readyState === WebSocket.OPEN);

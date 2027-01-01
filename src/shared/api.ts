@@ -22,7 +22,13 @@ export interface Api {
   openBackup(id: string, date: string): Promise<ScriptInfo>;
   importFile(): Promise<Imported | null>;
   takeFile(): Promise<Imported | null>;
-  exportMergeFile(title: string, doc: string, state: Uint8Array): Promise<string | null>;
+  exportMergeFile(title: string, doc: string, state: Uint8Array, id: string): Promise<string | null>;
+  /** The board's pictures. Each is named after its contents. */
+  pictures(id: string): Promise<string[]>;
+  picture(id: string, name: string): Promise<Uint8Array | null>;
+  keepPicture(id: string, name: string, bytes: Uint8Array): Promise<void>;
+  /** For kinds of picture only the system can open, like an iPhone's. */
+  convertPicture(f: File): Promise<Uint8Array | null>;
   setCode(id: string, code: string | null): Promise<void>;
   joins(): Promise<string[]>;
   setJoin(code: string, on: boolean): Promise<void>;

@@ -13,7 +13,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
-#app, #learn { flex: 1; min-height: 0; } #app[inert] { position: absolute; inset: 40px 0 0; visibility: hidden; }
+#app, #learn, #board { flex: 1; min-height: 0; } #app[inert] { position: absolute; inset: 40px 0 0; visibility: hidden; }
 body { display: flex; flex-direction: column; background: var(--desk); color: var(--ink); overflow: hidden; user-select: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { border: 1px solid var(--line); background: var(--page); border-radius: 6px; padding: 5px 10px; white-space: nowrap; }
@@ -197,3 +197,15 @@ dialog.friends { width: 460px; } .friends-body { display: grid; gap: 14px; } .fr
 .friend { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-top: 1px solid var(--line); } .friend .dot { margin-right: 4px; } .friend-who { flex: 1; min-width: 0; display: grid; } .friend-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .invite { display: flex; align-items: center; gap: 8px; background: var(--accent-bg); border-radius: 10px; padding: 12px; } .invite > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .add-friend .code-in { width: 100%; min-width: 0; } .add-friend .code { font-size: 13px; } .share-friends { display: grid; gap: 8px; } .share-friends .row { flex-wrap: wrap; } .share-friends button { flex: none; }
 .toast { top: auto; right: auto; margin: 0; border: 0; }
+
+/* the board */
+.board { height: 100%; display: flex; flex-direction: column; } .board-body { flex: 1; min-height: 0; position: relative; } .tabs button:disabled { background: none; }
+.board-scroller { position: absolute; inset: 0; overflow: auto; outline: none; touch-action: none; } .board-paper { overflow: hidden; } .board-surface { position: relative; transform-origin: 0 0; background: radial-gradient(circle, var(--line) 1px, transparent 1.5px) 0 0 / 24px 24px; }
+.board-item { position: absolute; border-radius: 6px; box-shadow: var(--shadow); cursor: grab; touch-action: none; outline: none; } .board-item:active { cursor: grabbing; } .board-item.chosen { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.board-picture { background: var(--chrome); } .board-picture img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 6px; pointer-events: none; }
+.board-wait { display: none; } .waiting img { visibility: hidden; } .waiting .board-wait { display: grid; place-items: center; position: absolute; inset: 0; padding: 10px; text-align: center; color: var(--soft); }
+.board-note { background: light-dark(#fff3c4, #4a4226); } .board-note textarea { width: 100%; height: 100%; display: block; resize: none; border: 0; background: none; padding: 12px; font-size: 14px; line-height: 1.45; outline: none; border-radius: 6px; } .board-note textarea:read-only { pointer-events: none; } .board-note textarea::placeholder { color: var(--soft); }
+.board-grip, .board-remove { display: none; } .chosen .board-grip { display: block; position: absolute; right: -7px; bottom: -7px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--page); cursor: nwse-resize; }
+.chosen .board-remove { display: grid; place-items: center; position: absolute; right: -11px; top: -11px; width: 24px; height: 24px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
+.board-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; pointer-events: none; } .board-empty button { pointer-events: auto; } .board-empty h2 { font-size: 20px; margin: 0; } .board-empty p { max-width: 420px; color: var(--soft); margin: 10px 0 18px; }
+.dropping .board-body::after { content: 'Drop to add'; position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent-bg) 60%, transparent); display: grid; place-items: center; font-size: 18px; font-weight: 600; pointer-events: none; z-index: 5; }

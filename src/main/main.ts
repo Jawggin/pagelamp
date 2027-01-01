@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, clipboard, Menu, MenuItemConstructorOptions, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, Menu, MenuItemConstructorOptions, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell } from 'electron';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,8 @@ import { block, type Script } from '../shared/script';
 import { parseFountain, toFountain } from '../shared/fountain';
 import { parseFdx, toFdx } from '../shared/fdx';
 import { type PdfExtras, toPdf } from '../shared/pdf';
+import { picturesIn } from '../shared/board';
+import { load } from '../shared/ydoc';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
 import { type Update, download, pickUpdate, startWindows, swapMac, unpackMac } from './updater';
 import { cleanBook } from '../shared/friends';
@@ -148,6 +150,14 @@ handle('deleteForever', async (id: string) => {
 });
 handle('backups', (id: string) => library.backups(id));
 handle('openBackup', (id: string, d: string) => library.openBackup(id, d));
+handle('pictures', (id: string) => library.pictures(id));
+handle('picture', (id: string, n: string) => library.picture(id, n));
+handle('keepPicture', (id: string, n: string, b: Uint8Array) => library.keepPicture(id, n, b));
+handle('convertPicture', async (f: string) => {
+  if (!/\.(heic|heif|tiff?)$/i.test(f) || (await fs.stat(f)).size > 100e6) return null;
+  const i = await nativeImage.createThumbnailFromPath(f, { width: 1600, height: 1600 }).catch(() => null);
+  return i && !i.isEmpty() ? new Uint8Array(i.toPNG()) : null;
+});
 handle('getSettings', () => settings);
 handle('setSettings', async (s: Partial<Settings>) => {
   if (s.theme && ['system', 'light', 'dark'].includes(s.theme)) nativeTheme.themeSource = settings.theme = s.theme;
@@ -166,9 +176,9 @@ handle('importFile', async () => {
   return r.canceled || !r.filePaths[0] ? null : importPath(r.filePaths[0]);
 });
 async function importPath(f: string) {
-  if ((await fs.stat(f)).size > 20e6) throw new Error('That file is too big to be a script.');
+  if ((await fs.stat(f)).size > (f.endsWith('.' + config.fileExtension) ? 400e6 : 20e6)) throw new Error('That file is too big to be a script.');
   const bytes = new Uint8Array(await fs.readFile(f));
-  if (isMergeFile(bytes)) { const { state } = readMergeFile(bytes); return { info: await library.receive(state), skipped: 0, merged: state }; }
+  if (isMergeFile(bytes)) { const { state, pictures } = readMergeFile(bytes); return { info: await library.receive(state, undefined, pictures), skipped: 0, merged: state }; }
   if (f.endsWith('.' + config.fileExtension)) throw new Error('This script file is damaged. Ask for it to be sent again.');
   const text = new TextDecoder().decode(bytes);
   const s = /\.fdx$/i.test(f) || /^\uFEFF?\s*<\?xml/.test(text) ? parseFdx(text) : parseFountain(text);
@@ -184,10 +194,11 @@ app.on('open-file', (e, f) => { e.preventDefault(); offer(f); });
 offer(process.argv.slice(1).find(a => OPENS.test(a)));
 handle('takeFile', async () => { const f = waitingFile; waitingFile = null; return f ? importPath(f) : null; });
 const fileName = (t: string) => (t || 'Untitled script').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 100) || 'Script';
-handle('exportMergeFile', async (title: string, doc: string, state: Uint8Array) => {
+handle('exportMergeFile', async (title: string, doc: string, state: Uint8Array, id: string) => {
   const r = await dialog.showSaveDialog(win!, { title: 'Save a script file for your co-writer', defaultPath: path.join(app.getPath('documents'), `${fileName(title)}.${config.fileExtension}`), filters: [{ name: `${config.name} script`, extensions: [config.fileExtension] }] });
   if (r.canceled || !r.filePath) return null;
-  await writeSafely(r.filePath, writeMergeFile({ doc, state }));
+  const pictures = (await Promise.all(picturesIn(load(state)).map(n => library.picture(id, n)))).filter(b => b !== null);
+  await writeSafely(r.filePath, writeMergeFile({ doc, state, pictures }));
   return r.filePath;
 });
 handle('setCode', (id: string, code: string | null) => library.setCode(id, code));
@@ -267,7 +278,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
       { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character')] },
-    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Hints', 'hints'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
+    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Show or Hide Hints', 'hints'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
       { label: 'Size of Everything', submenu: [{ role: 'zoomIn', label: 'Bigger', accelerator: 'CmdOrCtrl+Alt+=' }, { role: 'zoomOut', label: 'Smaller', accelerator: 'CmdOrCtrl+Alt+-' }, { role: 'resetZoom', label: 'Normal', accelerator: 'CmdOrCtrl+Alt+0' }] }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
     { role: 'help', submenu: [item('Check for Updates…', 'update')] },
