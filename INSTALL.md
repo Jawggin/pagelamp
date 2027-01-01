@@ -1,6 +1,6 @@
 # Opening Pagelamp for the first time
 
-Your computer will warn you, because this app is not registered with Apple or Microsoft (that needs a paid developer account). Only continue if you got the file directly from someone you trust. You do this once.
+Your computer may warn you the first time. The Windows app is signed from version 0.1.9 on, but it is new, so Windows may not recognize it yet. The Mac app is not registered with Apple. Only download it from this project's GitHub page.
 
 ## Mac
 
@@ -18,6 +18,7 @@ The button only shows for about an hour after step 2. If it is missing, repeat s
 File: `Pagelamp-Setup.exe`
 
 1. Open the file. If a blue "Windows protected your PC" box appears, click **More info**, then **Run anyway**.
+   If Smart App Control blocks it instead, please leave your computer's protection on and [tell us](https://github.com/Jawggin/pagelamp/issues).
 2. Follow the setup steps. The suggested choices are fine for most people.
 3. Leave **Run Pagelamp** ticked on the last page and click **Finish**.
 

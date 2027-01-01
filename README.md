@@ -8,7 +8,8 @@ A simple desktop screenwriting app.
     npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting, learn, hints, friends, colors, moving, reading, presets)
     npm run e2e -- public   two copies over the real public relays (needs the internet)
 
-    npm run package    build the Mac and Windows installers into release/
+    npm run package    build the Mac and Windows installers into release/ (unsigned)
+    npm run package:signed    build the signed Windows installer (needs our signing account)
 
 How to open the installers on another computer: [INSTALL.md](INSTALL.md).
 
