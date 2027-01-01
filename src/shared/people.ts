@@ -28,7 +28,8 @@ export function introduce(d: Y.Doc, me: Me) {
 export function signEdits(d: Y.Doc, me: Me) { const k = String(d.clientID); if (clients(d).get(k) !== me.id) d.transact(() => clients(d).set(k, me.id), HOUSEKEEPING); }
 
 // ---------- notes ----------
-export interface Note { id: string; text: string; by: string; to: string; at: number; done: boolean; quote: string; line: number }
+export interface Reply { id: string; text: string; by: string; at: number }
+export interface Note { replies: Reply[]; id: string; text: string; by: string; to: string; at: number; done: boolean; quote: string; line: number }
 const notes = (d: Y.Doc) => d.getMap<Y.Map<any>>('notes');
 const kids = (d: Y.Doc) => d.getXmlFragment(FRAGMENT).toArray() as Y.XmlElement[];
 const plainText = (e: Y.XmlElement) => e.toArray().map(t => (t instanceof Y.XmlText ? t.toDelta().map((x: any) => (typeof x.insert === 'string' ? x.insert : '')).join('') : '')).join('');
@@ -45,6 +46,19 @@ export function addNote(d: Y.Doc, line: number, text: string, by: string, to: st
   return id;
 }
 export const editNote = (d: Y.Doc, id: string, part: Partial<Pick<Note, 'text' | 'to' | 'done'>>) => d.transact(() => { const m = notes(d).get(id); if (m) for (const [k, v] of Object.entries(part)) m.set(k, v); }, HOUSEKEEPING);
+// Each reply is its own entry on the note, so two people answering at the same moment both get through.
+const REPLY = 'reply:';
+export function addReply(d: Y.Doc, note: string, text: string, by: string): string | null {
+  const m = notes(d).get(note), t = text.trim().slice(0, 2000), id = crypto.randomUUID(); if (!m || !t) return null;
+  d.transact(() => m.set(REPLY + id, { text: t, by, at: Date.now() }), HOUSEKEEPING); return id;
+}
+export const deleteReply = (d: Y.Doc, note: string, id: string) => d.transact(() => notes(d).get(note)?.delete(REPLY + id), HOUSEKEEPING);
+const repliesOf = (m: Y.Map<any>): Reply[] => [...m.entries()].filter(([k, r]) => k.startsWith(REPLY) && typeof r?.text === 'string' && r.text).map(([k, r]) => ({ id: k.slice(REPLY.length), text: r.text.slice(0, 2000), by: String(r.by ?? ''), at: Number(r.at) || 0 })).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+/** Tells when someone else answers a note while the script is open. Catching up after being apart does not count. */
+export function onReply(d: Y.Doc, f: (r: Reply) => void): () => void {
+  const watch = (events: Y.YEvent<any>[], tr: Y.Transaction) => { if (tr.local || tr.origin === CATCH_UP || tr.origin === MERGED) return; for (const e of events) if (e.target !== notes(d) && e.target instanceof Y.Map) { const all = repliesOf(e.target); e.changes.keys.forEach((c, k) => { const r = c.action === 'add' && k.startsWith(REPLY) && all.find(x => REPLY + x.id === k); if (r) f(r); }); } };
+  notes(d).observeDeep(watch); return () => notes(d).unobserveDeep(watch);
+}
 export const deleteNote = (d: Y.Doc, id: string) => d.transact(() => notes(d).delete(id), HOUSEKEEPING);
 export const noteCount = (d: Y.Doc) => notes(d).size;
 
@@ -64,7 +78,7 @@ export function listNotes(d: Y.Doc): Note[] {
   return [...notes(d).entries()].map(([id, m]) => {
     let line = where(m.get('pin')); if (line < 0 && m.get('was')) line = where(m.get('was'));
     if (line < 0 && m.get('quote')) { const same = all.map((e, i) => i).filter(i => plainText(all[i]).slice(0, 80) === m.get('quote')); if (same.length === 1) line = same[0]; }
-    return { id, text: String(m.get('text') ?? ''), by: m.get('by'), to: m.get('to') ?? '', at: Number(m.get('at')) || 0, done: !!m.get('done'), quote: String(m.get('quote') ?? ''), line };
+    return { id, replies: repliesOf(m), text: String(m.get('text') ?? ''), by: m.get('by'), to: m.get('to') ?? '', at: Number(m.get('at')) || 0, done: !!m.get('done'), quote: String(m.get('quote') ?? ''), line };
   }).sort((a, b) => (a.line < 0 ? 1 : b.line < 0 ? -1 : a.line - b.line) || a.at - b.at);
 }
 

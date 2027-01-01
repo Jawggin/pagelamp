@@ -35,7 +35,7 @@ export function toast(text: string, bad = false) {
   document.querySelector('.toast')?.remove();
   const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: 'status' }, text);
   t.setAttribute('popover', 'manual'); document.body.append(t); t.showPopover(); // above any open window
-  setTimeout(() => t.remove(), bad ? 7000 : 4000);
+  setTimeout(() => { t.classList.add('leaving'); setTimeout(() => t.remove(), 160); }, bad ? 7000 : 4000);
 }
 /** Run something the user asked for, and say so plainly if it fails. */
 export const attempt = async <T>(f: () => Promise<T>): Promise<T | undefined> => {

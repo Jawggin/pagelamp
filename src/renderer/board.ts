@@ -1,6 +1,7 @@
 // The Board tab: pictures and notes to drag around, beside the script they belong to.
 import * as Y from 'yjs';
 import { BOARD, BOARD_EDIT, type Item, MAX_ITEMS, MAX_PICTURE, MAX_TEXT, REACH, addItems, changeItem, listScenes, pictureName, pictureSize, readBoard, removeItem, tagScene, taggedLines } from '../shared/board';
+import { appear, slideFrom } from './motion';
 import { upper } from '../shared/script';
 import { FRAGMENT } from '../shared/ydoc';
 import { api, attempt, btn, h, key, menu, toast } from './ui';
@@ -26,7 +27,7 @@ export function board(doc: Y.Doc, id: string): Board {
   const map = doc.getMap(BOARD), undo = new Y.UndoManager(map, { trackedOrigins: new Set([BOARD_EDIT]), captureTimeout: 0 });
   const surface = h('div', { class: 'board-surface' }), paper = h('div', { class: 'board-paper' }, surface), scroller = h('div', { class: 'board-scroller', tabindex: '-1' }, paper);
   const nodes = new Map<string, HTMLElement>(), urls = new Map<string, string>(), loading = new Set<string>();
-  let items: Item[] = [], chosen = '', z = 1, shown = false, held = '', editing = '', gone = false;
+  let items: Item[] = [], chosen = '', z = 1, shown = false, held = '', editing = '', gone = false, settled = false;
   const find = (i: string) => items.find(x => x.id === i);
 
   // ---------- drawing ----------
@@ -45,8 +46,9 @@ export function board(doc: Y.Doc, id: string): Board {
     items = readBoard(doc); const here = new Set(items.map(i => i.id)), tags = taggedLines(doc), scenes = new Map(listScenes(doc).map((s, n) => [s.line, `${n + 1}  ${upper(s.text) || 'New scene'}`]));
     for (const [n, el] of nodes) if (!here.has(n)) { el.remove(); nodes.delete(n); if (chosen === n) chosen = ''; if (held === n) held = ''; if (editing === n) editing = ''; }
     items.forEach((i, n) => {
-      let el = nodes.get(i.id); if (!el) { el = make(i); nodes.set(i.id, el); surface.append(el); }
-      if (held !== i.id) place(el, i);
+      let el = nodes.get(i.id); const isNew = !el; if (!el) { el = make(i); nodes.set(i.id, el); surface.append(el); }
+      const x = el.offsetLeft, y = el.offsetTop; if (held !== i.id) place(el, i);
+      if (isNew) { if (settled) appear(el); } else if (held !== i.id) slideFrom(el, x - i.x, y - i.y); // undone, or moved by a co-writer
       el.style.zIndex = String(n + 1); el.classList.toggle('chosen', chosen === i.id);
       if (i.kind === 'picture') {
         const tag = el.querySelector('.board-tag') as HTMLElement, line = tags.get(i.id), words = line === undefined ? 'Tag a scene' : scenes.get(line)!; el.classList.toggle('tagged', line !== undefined);
@@ -55,7 +57,7 @@ export function board(doc: Y.Doc, id: string): Board {
         if (url) { if (img.src !== url) img.src = url; } else load(i.pic!);
       } else if (editing !== i.id) { const t = el.querySelector('textarea')!; if (t.value !== i.text) t.value = i.text!; }
     });
-    empty.hidden = items.length > 0; size();
+    settled = true; empty.hidden = items.length > 0; size();
   }
   function choose(n: string) { chosen = n; nodes.forEach((el, k) => el.classList.toggle('chosen', k === n)); }
   function make(i: Item): HTMLElement {
@@ -87,14 +89,14 @@ export function board(doc: Y.Doc, id: string): Board {
     const x = e.clientX, y = e.clientY, sl = scroller.scrollLeft, st = scroller.scrollTop; let now = { x: was.x, y: was.y, w: was.w, h: was.h }, moved = false;
     const move = (m: PointerEvent) => {
       const dx = (m.clientX - x + scroller.scrollLeft - sl) / z, dy = (m.clientY - y + scroller.scrollTop - st) / z; if (!moved && Math.hypot(dx * z, dy * z) < 4) return;
-      moved = true; held = n;
+      if (!moved) el.classList.add('lifted'); moved = true; held = n;
       if (!sizing) now = { ...now, x: Math.min(REACH, Math.max(0, Math.round(was.x + dx))), y: Math.min(REACH, Math.max(0, Math.round(was.y + dy))) };
       else if (was.kind === 'picture') { const s = Math.min(3000 / Math.max(was.w, was.h), Math.max(60 / Math.min(was.w, was.h), (was.w + dx) / was.w, (was.h + dy) / was.h)); now = { ...now, w: Math.round(was.w * s), h: Math.round(was.h * s) }; }
       else now = { ...now, w: Math.min(3000, Math.max(120, Math.round(was.w + dx))), h: Math.min(3000, Math.max(60, Math.round(was.h + dy))) };
       place(el, now);
     };
     const end = (ok: boolean) => {
-      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', off); held = '';
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', off); held = ''; el.classList.remove('lifted');
       if (ok && moved && find(n)) { const top = items.at(-1)!; changeItem(doc, n, { ...now, ...(top.id !== n && !sizing && { z: top.z + 1 }) }); }
       draw();
     };

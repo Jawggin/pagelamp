@@ -6,10 +6,10 @@ import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import { Block, block, textOf } from '../src/shared/script';
 import { FRAGMENT, load, newDoc, readBlocks, save, toElement } from '../src/shared/ydoc';
-import { Sync } from '../src/shared/sync';
+import { CATCH_UP, Sync } from '../src/shared/sync';
 import { newCode, readCode, roomFor } from '../src/shared/code';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../src/shared/mergefile';
-import { Changes, addNote, introduce, listNotes, listPeople, signEdits, editNote } from '../src/shared/people';
+import { Changes, addNote, addReply, deleteReply, onReply, introduce, listNotes, listPeople, signEdits, editNote } from '../src/shared/people';
 import { Library } from '../src/main/library';
 import { rng, words } from './util';
 
@@ -152,4 +152,12 @@ describe('library', () => {
     await expect(lib.receive(save(new Y.Doc()))).rejects.toThrow();
   });
   it('a duplicate is a separate script', async () => { const { id } = await lib.add(s); await lib.setCode(id, 'C'); const d = await lib.duplicate(id); expect(d.code).toBeUndefined(); expect(d.doc).not.toBe((await lib.info(id)).doc); });
+});
+
+it('lets people reply to notes, even at the same moment', () => {
+  const a = start(), b = copy(a), id = addNote(a, 0, 'Too slow?', 'a', ''), swap = (o?: unknown) => { const x = Y.encodeStateAsUpdate(a), y = Y.encodeStateAsUpdate(b); Y.applyUpdate(a, y, o); Y.applyUpdate(b, x, o); }; swap();
+  const heard: string[] = [], stop = onReply(a, r => heard.push(r.text)); const mine = addReply(a, id, ' I like it ', 'a')!; addReply(b, id, 'Maybe a bit', 'b'); swap();
+  const said = (d: Y.Doc) => listNotes(d)[0].replies.map(r => `${r.by}:${r.text}`).sort(); expect(said(a)).toEqual(['a:I like it', 'b:Maybe a bit']); expect(said(b)).toEqual(said(a)); expect(heard).toEqual(['Maybe a bit']);
+  expect(addReply(a, id, '   ', 'a')).toBeNull(); expect(addReply(a, 'gone', 'x', 'a')).toBeNull(); deleteReply(a, id, mine); swap(); expect(said(b)).toEqual(['b:Maybe a bit']);
+  (b.getMap('notes').get(id) as Y.Map<unknown>).set('reply:bad', 5); swap(CATCH_UP); expect(said(a)).toEqual(['b:Maybe a bit']); addReply(b, id, 'Later', 'b'); swap(CATCH_UP); expect(heard.length).toBe(1); stop();
 });

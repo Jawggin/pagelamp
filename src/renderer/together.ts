@@ -4,9 +4,10 @@ import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
 import { FRAGMENT } from '../shared/ydoc';
-import { Changes, Note, Person, addNote, deleteNote, editNote, introduce, listNotes, listPeople, Me } from '../shared/people';
+import { Changes, Note, Person, addNote, addReply, deleteNote, deleteReply, editNote, introduce, listNotes, listPeople, Me, onReply } from '../shared/people';
 import { current, posOf } from './commands';
-import { btn, h, icon, plural } from './ui';
+import { appear, glide } from './motion';
+import { btn, h, icon, plural, toast } from './ui';
 
 const key = new PluginKey<DecorationSet>('together');
 export const togetherPlugin = () => new Plugin<DecorationSet>({
@@ -25,9 +26,18 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
   const to = h('select', { 'aria-label': 'Who is it for?' }), on = h('div', { class: 'quote' }), list = h('div', { class: 'note-list' });
   const panel = h('aside', { class: 'notes', hidden: true, 'aria-label': 'Notes' }, h('h2', {}, 'Notes'), h('div', { class: 'compose' }, on, text, h('div', { class: 'row' }, to, h('button', { type: 'button', class: 'primary', onclick: () => add() }, 'Add note'))), list);
   const button = btn('Notes', 'Pin a note to a line, for yourself or your co-writer', () => toggle(), { 'data-lesson': 'leave-notes' });
+  // One box, kept while the list around it is redrawn, so a half-written reply is never lost.
+  let replying = '';
+  const reply = h('textarea', { rows: 1, class: 'reply-box', placeholder: 'Reply, then press Enter', 'aria-label': 'Reply', maxlength: 2000, onkeydown: (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } else if (e.key === 'Escape') { e.preventDefault(); startReply(''); view.focus(); } } });
+  const answer = h('div', { class: 'answer' }, reply, h('button', { type: 'button', class: 'primary', onclick: () => send() }, 'Send'));
+  function startReply(id: string) { if (id !== replying) reply.value = ''; replying = id; drawn = ''; draw(); if (id) { reply.focus(); answer.scrollIntoView({ block: 'nearest' }); } }
+  function send() { const t = reply.value.trim(); if (!t) { reply.focus(); return; } introduce(doc, me()); addReply(doc, replying, t, me().id); startReply(''); }
+  const quiet = onReply(doc, r => { if (r.by !== me().id) toast(`${name(r.by, listPeople(doc))} replied to a note.`); });
+  const met = new Set<string>(); let first = true; // what has been shown before, so only new things move in
   let showDone = false, timer = 0, step = -1, places: number[] = [];
 
-  function toggle(open = !!panel.hidden) { panel.hidden = !open; button.classList.toggle('on', open); if (open) { refresh(); text.focus(); } else view.focus(); }
+  function toggle(open = !!panel.hidden) { if (open === panel.hidden) glide(sheet.parentElement, () => { panel.hidden = !open; }); button.classList.toggle('on', open); if (open) { refresh(); text.focus(); } else view.focus(); }
   function add() {
     const t = text.value.trim(); if (!t) { text.focus(); return; }
     introduce(doc, me()); addNote(doc, current(view.state).index, t, me().id, to.value); text.value = ''; refresh();
@@ -36,7 +46,8 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
   function card(n: Note, all: Person[]) {
     return h('div', { class: 'note-card' + (n.done ? ' done' : ''), 'data-note': n.id },
       h('button', { type: 'button', class: 'quote', disabled: n.line < 0, onclick: () => jump(n.line) }, n.line < 0 ? `${n.quote || 'A line'} (removed)` : view.state.doc.child(n.line).textContent.slice(0, 60) || 'Empty line'),
-      h('p', {}, n.text), h('div', { class: 'note-foot' }, h('span', {}, `From ${name(n.by, all)}${n.to ? `, for ${name(n.to, all)}` : ''}`), h('span', { class: 'fill' }),
+      h('p', {}, n.text), n.replies.map(r => h('div', { class: 'reply', 'data-reply': r.id }, h('div', { class: 'reply-who' }, h('span', { class: 'dot', style: `background:${all.find(p => p.id === r.by)?.color ?? '#888'}` }), name(r.by, all), r.by === me().id && h('button', { type: 'button', class: 'quiet reply-remove', 'aria-label': 'Delete my reply', onclick: () => deleteReply(doc, n.id, r.id) }, '×')), h('p', {}, r.text))),
+      replying === n.id && !n.done ? answer : null, h('div', { class: 'note-foot' }, h('span', {}, `From ${name(n.by, all)}${n.to ? `, for ${name(n.to, all)}` : ''}`), h('span', { class: 'fill' }), !n.done && replying !== n.id && h('button', { type: 'button', class: 'quiet', onclick: () => startReply(n.id) }, 'Reply'),
         h('button', { type: 'button', class: 'quiet', onclick: () => editNote(doc, n.id, { done: !n.done }) }, n.done ? 'Reopen' : 'Done'), n.done && h('button', { type: 'button', class: 'quiet danger', onclick: () => deleteNote(doc, n.id) }, 'Delete')));
   }
   let drawn = '', pinned = '';
@@ -72,8 +83,11 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
     if (to.dataset.k !== k) { const was = to.value; to.dataset.k = k; to.replaceChildren(...options.map(([v, l]) => h('option', { value: v }, l))); to.value = options.some(o => o[0] === was) ? was : ''; }
     const now = JSON.stringify([notes, all, showDone, notes.map(n => n.line >= 0 && view.state.doc.child(n.line).textContent)]);
     if (now === drawn) return; drawn = now;
+    const typing = document.activeElement === reply, a = reply.selectionStart, b = reply.selectionEnd; if (replying && !open.some(n => n.id === replying)) { replying = ''; reply.value = ''; }
     list.replaceChildren(...(open.length ? open.map(n => card(n, all)) : [h('p', { class: 'soft' }, 'No open notes.')]),
       ...(done.length ? [h('button', { type: 'button', class: 'quiet soft', onclick: () => { showDone = !showDone; refresh(); } }, `${showDone ? 'Hide' : 'Show'} done (${done.length})`), ...(showDone ? done.map(n => card(n, all)) : [])] : []));
+    if (typing && reply.isConnected) { reply.focus({ preventScroll: true }); reply.setSelectionRange(a, b); }
+    list.querySelectorAll<HTMLElement>('[data-note], [data-reply]').forEach(e => { const id = e.dataset.note ?? e.dataset.reply!; if (!met.has(id)) { met.add(id); if (!first) appear(e); } }); first = false;
   }
   function line() { on.textContent = `On: ${current(view.state).text.slice(0, 60) || 'this empty line'}`; }
   /** Soon, but not on every keystroke. */
@@ -81,5 +95,5 @@ export function together(view: EditorView, doc: Y.Doc, sheet: HTMLElement, me: (
   // Drawing highlights also ends in an (empty) transaction. Reacting to those would redraw forever.
   const onEdit = (tr: Y.Transaction) => { if (tr.changed.size) refresh(); };
   doc.on('afterTransaction', onEdit); refresh();
-  return { panel, bar, button, toggle, refresh, line: () => { if (!panel.hidden) line(); }, stop: () => { clearTimeout(timer); doc.off('afterTransaction', onEdit); changes.stop(); } };
+  return { panel, bar, button, toggle, refresh, line: () => { if (!panel.hidden) line(); }, stop: () => { clearTimeout(timer); doc.off('afterTransaction', onEdit); changes.stop(); quiet(); } };
 }

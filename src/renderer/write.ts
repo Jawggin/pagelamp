@@ -31,6 +31,7 @@ import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
 import { assistKey, assistPlugin, clearFind, find } from './assist';
 import { colorsDialog } from './colors';
+import { glide, scrollGently, slideFrom } from './motion';
 import { pageZoom } from './zoom';
 import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, nav, plural, toast, toggleHidden } from './ui';
 
@@ -273,7 +274,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + n.nodeSize - 1)));
     view.focus();
     const d = view.nodeDOM(pos) as HTMLElement;
-    scroller.scrollTop += d.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 60;
+    scrollGently(scroller, d.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 60);
   };
 
   // ---------- title page, export, rename ----------
@@ -317,11 +318,11 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const forContest = () => exportAs('pdf', { label: 'contest', anonymous: true });
   function forMe() {
     const l = pagesKey.getState(view.state)!.layout, all = listPeople(doc), page = (line: number) => l.pages.findIndex(p => p.lines.some(x => x.block === line)) + 1;
-    return exportAs('pdf', { label: 'my notes', notes: listNotes(doc).filter(n => !n.done).map(n => ({ page: n.line >= 0 && page(n.line) ? `p. ${page(n.line)}` : '(removed)', quote: n.line >= 0 ? view.state.doc.child(n.line).textContent : n.quote, text: n.text, by: all.find(p => p.id === n.by)?.name ?? 'Someone' })) });
+    return exportAs('pdf', { label: 'my notes', notes: listNotes(doc).filter(n => !n.done).map(n => ({ page: n.line >= 0 && page(n.line) ? `p. ${page(n.line)}` : '(removed)', quote: n.line >= 0 ? view.state.doc.child(n.line).textContent : n.quote, text: [n.text, ...n.replies.map(r => `${all.find(p => p.id === r.by)?.name ?? 'Someone'} replied: ${r.text}`)].join('\n'), by: all.find(p => p.id === n.by)?.name ?? 'Someone' })) });
   }
   const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'PDF for actors…', hint: 'scene numbers, marked lines', do: forActors }, { label: 'PDF for a contest', hint: 'title only, no names', do: forContest }, { label: 'PDF for me', hint: 'with open notes at the end', do: forMe }, null, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
   const theme = (t: Settings['theme'], label: string) => ({ label, checked: settings.theme === t, do: async () => { Object.assign(settings, await api.setSettings({ theme: t })); view.focus(); } });
-  const toggleSide = () => { root.firstElementChild!.classList.toggle('no-side'); view.focus(); };
+  const toggleSide = () => { glide(mount.parentElement, () => { root.firstElementChild!.classList.toggle('no-side'); }); view.focus(); };
 
   root.replaceChildren(h('div', { class: practice ? 'write practice' : 'write' },
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
@@ -367,7 +368,10 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       const k = JSON.stringify([heads, here, colors, counts]);
       if (sceneList.dataset.k !== k && dragging < 0) {
         sceneList.dataset.k = k;
+        const kin = () => { const seen = new Map<string, number>(); return [...sceneList.children].map(e => { const t = e.textContent!, n = seen.get(t) ?? 0; seen.set(t, n + 1); return [`${n}:${t}`, e as HTMLElement] as const; }); };
+        const was = sceneList.offsetParent ? new Map(kin().map(([k, e]) => [k, e.offsetTop])) : new Map<string, number>();
         sceneList.replaceChildren(...heads.map((s, n) => sceneItem(s, n, s.i === here, colors[n], counts[n])));
+        if (was.size === heads.length) kin().forEach(([k, e]) => { const y = was.get(k); if (y !== undefined) slideFrom(e, 0, y - e.offsetTop); }); // scenes that changed places slide to their new ones
         sceneList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
       }
     }

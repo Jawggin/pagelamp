@@ -179,7 +179,7 @@ const scenarios = {
   },
 
   async palette(dir) {
-    let t = await launch(dir), { p } = t; const accent = () => p.evaluate(() => getComputedStyle(document.querySelector('.primary')).backgroundColor), kept = () => p.evaluate(() => window.api.getSettings().then(s => s.accent)), open = async () => { await t.menu('colors'); await p.waitForSelector('dialog.colors'); };
+    let t = await launch(dir), { p } = t; const accent = () => p.evaluate(async () => { const e = document.querySelector('.primary'); getComputedStyle(e).backgroundColor; await Promise.allSettled(e.getAnimations().map(a => a.finished)); return getComputedStyle(e).backgroundColor; }), kept = () => p.evaluate(() => window.api.getSettings().then(s => s.accent)), open = async () => { await t.menu('colors'); await p.waitForSelector('dialog.colors'); };
     await t.app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; }); await p.waitForTimeout(150); const original = await accent(); eq(original, 'rgb(210, 226, 107)');
     await open(); eq(await p.inputValue('.hex'), '#d2e26b'); eq(await p.getAttribute('.chip >> nth=0', 'aria-pressed'), 'true'); await p.click('[aria-label=Coral]'); eq(await accent(), 'rgb(240, 138, 108)'); await t.shot('palette'); await p.click('dialog >> text=Cancel'); await until(async () => (await accent()) === original, 'cancelled', 1500); eq(await kept(), '');
     // The sliders, and an exact code
@@ -196,6 +196,23 @@ const scenarios = {
     await pick('Sound'); await t.type('A floorboard.'); await t.press('Enter'); await t.type('ana: Hello?'); await t.press('Enter'); await click(t, 5); await t.press(END); await t.menu('cue-out'); await t.press('Enter'); await pick('Lights'); await t.type('They flicker.');
     eq((await t.lines()).slice(3, 8), [['action', 'SOUND: A floorboard.'], ['character', 'ANA'], ['dialogue', 'Hello?'], ['action', 'MUSIC FADES OUT.'], ['action', 'LIGHTS: They flicker.']]); await t.shot('cues');
     await t.menu('undo'); await t.menu('undo'); await until(async () => !JSON.stringify(await t.lines()).includes('LIGHTS'), 'undone'); await t.saved(); eq(t.errors, []); await t.app.close();
+  },
+
+  async motion(dir) {
+    const t = await launch(dir), { p } = t; await t.fresh(); for (let i = 0; i < 14; i++) { await t.type(`int. room ${i} day`); await t.press('Enter'); await t.type('Something happens here, and then a little more of it happens.'); await t.press('Enter', 'Enter'); await click(t, i * 2 + 2).catch(() => {}); await t.press(`${MOD}+1`); }
+    // The markers come to rest exactly on the chosen tab and line type
+    const rest = (box, on) => until(() => p.evaluate(([box, on]) => { const b = document.querySelector(box), s = getComputedStyle(b, '::before'), r = b.querySelector(on), q = e => Math.round(parseFloat(e)); return Math.abs(q(s.left) - r.offsetLeft) <= 1 && Math.abs(q(s.top) - r.offsetTop) <= 1 && Math.abs(q(s.width) - r.offsetWidth) <= 1; }, [box, on]), `marker on ${on}`, 3000);
+    await rest('.tabs', '[aria-selected=true]'); await p.click('.tabs >> text=Learn'); const midway = await p.evaluate(() => document.querySelector('.tabs').getAnimations({ subtree: true }).length); assert(midway > 0, 'nothing moved'); await rest('.tabs', '[aria-selected=true]'); await p.click('.tabs >> text=Script'); await click(t, 1); await rest('.els', '.el.on'); await click(t, 0); await rest('.els', '.el.on'); await t.shot('motion');
+    // The toolbar keeps its height whatever the line is, so the page never jumps
+    for (const w of [1240, 1120]) { await t.app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 860), w); await p.waitForTimeout(250); await click(t, 3); const tall = []; for (const n of [1, 2, 3, 4, 5, 6]) { await t.press(`${MOD}+${n}`); tall.push(await p.evaluate(() => { const b = document.querySelector('.write .bar'), r = b.getBoundingClientRect(); return `${Math.round(r.height)}${[...b.querySelectorAll('button, input, select')].every(e => !e.offsetParent || e.getBoundingClientRect().right <= r.right) ? '' : ' spills'}`; })); } eq(new Set(tall).size, 1, `${w}: ${tall}`); assert(!tall[0].includes('spills')); await t.press(`${MOD}+2`); } await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1240, 860)); await p.waitForTimeout(200);
+    // Going to a scene glides, lands in the right place, and gives way to a key press
+    const top = () => p.evaluate(() => document.querySelector('.scroller').scrollTop), at = n => p.evaluate(n => { const s = document.querySelector('.scroller').getBoundingClientRect(), i = document.querySelectorAll('.script > p[data-el=scene]')[n].getBoundingClientRect(); return Math.round(i.top - s.top); }, n); await p.waitForTimeout(300); const was = await top(); await p.locator('.scenes button').nth(10).click(); await until(async () => Math.abs(await at(10) - 60) <= 1, 'landed', 2000); assert(await top() > was + 200);
+    await p.locator('.scenes button').nth(0).click(); await t.type('x'); await p.waitForTimeout(400); assert.match((await t.lines())[0][1], /x$/); // typing straight after is never lost
+    // Nothing is left half-way, and typing costs no more than before
+    for (let i = 0; i < 2; i++) { await p.click('.top >> text=Notes'); eq(await p.evaluate(async () => { const s = document.querySelector('.scroller'); for (let i = 0; i < 12; i++) { await new Promise(requestAnimationFrame); if (s.offsetHeight !== s.clientHeight) return 'a scroll bar flashed'; } return ''; }), ''); } await p.click('[aria-label="Show or hide scenes"]'); await p.click('[aria-label="Show or hide scenes"]'); await p.waitForTimeout(500); eq(await p.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length), 0);
+    // A computer set to reduce motion gets none
+    await p.emulateMedia({ reducedMotion: 'reduce' }); await p.click('.tabs >> text=Learn'); eq(await p.evaluate(() => document.getAnimations().length), 0); await p.click('.tabs >> text=Script'); await p.locator('.scenes button').nth(10).click(); eq(await at(10), 60); eq(await p.evaluate(() => document.getAnimations().length), 0);
+    await t.saved(); eq(t.errors, []); await t.app.close();
   },
 
   async boards(dir) {
@@ -296,7 +313,7 @@ const scenarios = {
     let t = await launch(dir), { p } = t;
     // A long script, cursor and scroll somewhere in the middle
     const f = path.join(dir, 'x.fountain'); writeFileSync(f, Array.from({ length: 30 }, (_, i) => `INT. ROOM ${i} - DAY\n\nThing ${i} happens here.\n\nJAKE\nLine ${i}.\n`).join('\n')); await t.openFrom(f); await p.click('text=Import'); await p.waitForSelector('.script'); await t.saved();
-    await p.click('.scenes li:nth-child(17) button'); await p.waitForTimeout(150);
+    await p.click('.scenes li:nth-child(17) button'); await p.waitForTimeout(600); // it glides there
     const lines = () => p.evaluate(() => [...document.querySelectorAll('#app .script > p')].map(e => e.textContent)), where = () => p.evaluate(() => { const s = getSelection(), r = document.querySelector('#app .scroller'); return [r.scrollTop, s.anchorNode?.textContent, s.anchorOffset, document.activeElement.className.includes('script')]; });
     const before = await lines(), spot = await where(); assert(spot[0] > 1000 && spot[3]);
     const file = async () => { const d = (await p.evaluate(() => window.api.list()))[0]; return [d.updated, d.pages, d.title]; }; await until(async () => Date.now() - (await file())[0] > 1500, 'the save after importing'); const saved = await file();
@@ -381,7 +398,11 @@ const scenarios = {
     const untouched = await b.lines(); await b.p.fill('.title', 'The Attic'); await b.press('Enter'); eq(await b.lines(), untouched); await until(async () => (await a.p.inputValue('.title')) === 'The Attic', 'title');
     // Notes
     await click(a, 1); await a.p.click('text=Notes'); await a.p.selectOption('.compose select', { label: 'For Ben' }); await a.p.fill('.compose textarea', 'Shorter?'); await a.p.click('text=Add note');
-    await b.p.waitForSelector('.pin'); await b.p.click('.pin'); await until(async () => (await b.p.textContent('.note-card')).includes('From Ana, for you'), 'note'); assert.match(await b.p.textContent('.compose .quote'), /^On: \S/); eq(await b.p.evaluate(() => { const s = document.querySelector('.scroller'), q = document.querySelector('.compose .quote').getBoundingClientRect(), n = document.querySelector('.notes'); return [s.scrollWidth <= s.clientWidth, q.height > 10, n.scrollTop]; }), [true, true, 0]); await b.shot('notes');
+    await b.p.waitForSelector('.pin'); await b.p.click('.pin'); await until(async () => (await b.p.textContent('.note-card')).includes('From Ana, for you'), 'note'); assert.match(await b.p.textContent('.compose .quote'), /^On: \S/); await b.p.waitForTimeout(350); eq(await b.p.evaluate(() => { const s = document.querySelector('.scroller'), q = document.querySelector('.compose .quote').getBoundingClientRect(), n = document.querySelector('.notes'); return [s.scrollWidth <= s.clientWidth, q.height > 10, n.scrollTop]; }), [true, true, 0]); await b.shot('notes');
+    // Ben answers. A reply he is still writing survives Ana's changes, and hers arrives.
+    await b.p.click('.note-card >> text=Reply'); await b.type('Maybe half'); await click(a, 1); await a.press(END); await a.type(' More.'); await same(a, b, 'typing meanwhile'); await b.p.waitForTimeout(200); await b.type(' of it?'); eq(await b.p.inputValue('.reply-box'), 'Maybe half of it?'); await b.press('Enter');
+    await until(async () => (await a.p.locator('.reply').count()) === 1, 'reply'); assert.match(await a.p.textContent('.toast'), /Ben replied to a note/); eq(await a.p.textContent('.reply p'), 'Maybe half of it?'); await a.p.click('.note-card >> text=Reply'); await a.type('Done that.'); await a.p.click('.answer >> text=Send'); await until(async () => (await b.p.locator('.reply p').allTextContents()).join() === 'Maybe half of it?,Done that.', 'thread'); await b.shot('replies');
+    await a.p.locator('.reply').nth(1).hover(); await a.p.click('[aria-label="Delete my reply"]'); await until(async () => (await b.p.locator('.reply').count()) === 1, 'taken back'); eq(await a.p.locator('.reply-remove').count(), 0);
     await b.p.click('.note-card >> text=Done'); await until(async () => (await a.p.locator('.pin').count()) === 0, 'note done');
     eq(await a.p.locator('.changed').count(), 0); // live typing is not "what changed"
     // One closes; the other is told. Reopening reconnects on its own.
