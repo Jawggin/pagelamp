@@ -93,6 +93,11 @@ export interface Part { el: El; text?: string; from?: number; to?: number }
 const NOT_NAMES = /(^|\s)(reads|says|shows|note|notes|super|title|subtitle|text|is|are|was|to|sign|chapter|warning|ps|p\.s\.)$/i;
 const TRANSITION_LINE = /^((smash |match |jump |hard )?cut to|dissolve to|fade (out|in|to black|to)|cut to black)\s*[:.]?$/i;
 
+/** Cues are ordinary action lines that start with one of these, so every app and co-writer can read them. */
+export const CUES = { music: 'MUSIC: ', sound: 'SOUND: ', lights: 'LIGHTS: ', out: 'MUSIC FADES OUT.' } as const;
+const CUE_LINE = /^(music|sound|sfx|lights?)\s*:\s*(?=\S)/i;
+export function tidyCue(t: string): string | null { const m = CUE_LINE.exec(t.trim()); return m && { m: CUES.music, s: CUES.sound, l: CUES.lights }[m[1][0].toLowerCase()]! + t.trim().slice(m[0].length); }
+
 export function convertPlain(text: string, el: El, known: string[] = []): Part[] | null {
   const t = text.trim();
   if (!t || el === 'paren') return null;
@@ -106,6 +111,8 @@ export function convertPlain(text: string, el: El, known: string[] = []): Part[]
       return [{ el: 'transition', text: /( TO|FADE IN)$/.test(bare) ? bare + ':' : bare + '.' }];
     }
   }
+  const cue = el !== 'dialogue' && !known.includes(upper(t.slice(0, t.indexOf(':')).trim())) ? tidyCue(t) : null;
+  if (cue) return el === 'action' && cue === t ? null : [{ el: 'action', text: cue }];
   const m = /^(\s*)([\p{L}][\p{L}\p{N} .'’#&-]{0,34}?)\s*(\([^)]{1,12}\))?\s*:(?!\/)\s*(\([^)]+\))?\s*(?=\S)/u.exec(text);
   if (m) {
     const name = m[2].trim();

@@ -13,7 +13,7 @@ import { reader, readingPlugin } from './reader';
 import { MOVE, followMoves, lineId, moveLines, movedTo, scenes } from '../shared/moves';
 import { listNotes, listPeople } from '../shared/people';
 import type { PdfExtras } from '../shared/pdf';
-import { Block, El, ELEMENTS, TIMES, TRANSITIONS, TitlePage, charactersIn, formatHeading, isBlank, locationsIn, parseCue, parseHeading, upper, Place } from '../shared/script';
+import { Block, CUES, El, ELEMENTS, TIMES, TRANSITIONS, TitlePage, charactersIn, formatHeading, isBlank, locationsIn, parseCue, parseHeading, upper, Place } from '../shared/script';
 import { blocksToFountain, parsePasted } from '../shared/fountain';
 import { MERGED } from '../shared/sync';
 import { Changes, introduce, person, signEdits } from '../shared/people';
@@ -30,6 +30,7 @@ import { docBlocks, fromBlock, schema, toBlock } from './schema';
 import * as cmd from './commands';
 import { pagesKey, pagesPlugin } from './pages';
 import { assistKey, assistPlugin, clearFind, find } from './assist';
+import { colorsDialog } from './colors';
 import { pageZoom } from './zoom';
 import { api, ask, askText, attempt, btn, h, icon, key, mac, menu, nav, plural, toast, toggleHidden } from './ui';
 
@@ -225,6 +226,9 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => renameCharacter(), { class: 'quiet', 'data-lesson': 'same-names' })),
     transition: h('div', { class: 'context' }, h('div', { class: 'segs' }, cuts)),
   };
+  const cueBtn = btn('Cue', 'Add music, a sound or a light change on its own line. Or type “music: soft piano” and press Enter.', e => menu(e.currentTarget as HTMLElement, [
+    { label: 'Music', hint: 'starts', do: () => cmd.addCue(view, CUES.music) }, { label: 'Music fades out', do: () => cmd.addCue(view, CUES.out) }, null,
+    { label: 'Sound', do: () => cmd.addCue(view, CUES.sound) }, { label: 'Lights', do: () => cmd.addCue(view, CUES.lights) }]), { class: 'quiet cue-button', 'data-lesson': 'music-cues' });
   const context = h('div', { class: 'context-slot' }, Object.values(groups));
 
   const title = h('input', { type: 'text', class: 'title', 'aria-label': 'Script title', spellcheck: 'false', maxlength: 200, value: readTitlePage(doc).title,
@@ -323,8 +327,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
       undoB, redoB,
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: openFind }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => voice.button.click() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]); }, { class: 'quiet tip-left' })),
-    h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
+      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: openFind }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => voice.button.click() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
+    h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status, zoom.controls)));
 
@@ -413,6 +417,10 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'export-actors': forActors(); return true;
         case 'export-contest': forContest(); return true;
         case 'export-personal': forMe(); return true;
+        case 'cue-music': cmd.addCue(view, CUES.music); return true;
+        case 'cue-sound': cmd.addCue(view, CUES.sound); return true;
+        case 'cue-lights': cmd.addCue(view, CUES.lights); return true;
+        case 'cue-out': cmd.addCue(view, CUES.out); return true;
         case 'read': voice.button.click(); return true;
         case 'export-fdx': exportAs('fdx'); return true;
         case 'export-fountain': exportAs('fountain'); return true;

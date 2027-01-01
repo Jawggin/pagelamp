@@ -1,5 +1,8 @@
+import { contrast, fromHsl, readHex, shades, toHsl } from '../src/shared/colors';
+import { blocksToFountain, parseFountain } from '../src/shared/fountain';
+import { parseFdx, toFdx } from '../src/shared/fdx';
 import { describe, expect, it } from 'vitest';
-import { block, convertPlain, formatCue, formatHeading, parseCue, parseHeading, suggestSpeaker, tidyHeading } from '../src/shared/script';
+import { CUES, block, convertPlain, formatCue, formatHeading, parseCue, parseHeading, suggestSpeaker, textOf, tidyHeading } from '../src/shared/script';
 
 describe('scene headings', () => {
   it.each([
@@ -31,5 +34,25 @@ describe('suggesting the other speaker', () => {
   it('only with exactly two people', () => {
     expect(suggestSpeaker(L('A', 'B'), 4)).toBe('A'); expect(suggestSpeaker(L('A'), 2)).toBeNull();
     expect(suggestSpeaker(L('A', 'B', 'C'), 6)).toBeNull(); expect(suggestSpeaker(L('A', '|', 'B'), 5)).toBeNull();
+  });
+});
+
+describe('cues', () => {
+  const go = (t: string, el: any = 'action', known: string[] = []) => convertPlain(t, el, known)?.map(p => [p.el, p.text ?? t.slice(p.from, p.to)]) ?? null;
+  it('typed plainly become action lines, not a person called Music', () => {
+    expect(go('music: soft piano')).toEqual([['action', 'MUSIC: soft piano']]); expect(go('SFX:a door', 'character')).toEqual([['action', 'SOUND: a door']]); expect(go('light: dims to blue')).toEqual([['action', 'LIGHTS: dims to blue']]);
+    expect(go('MUSIC: soft piano')).toBeNull(); expect(go('music:')).toBeNull(); expect(go('music: hello', 'dialogue')).toBeNull(); expect(go('musical: hi')).toEqual([['character', 'MUSICAL'], ['dialogue', 'hi']]);
+    expect(go('music: hello', 'action', ['MUSIC'])).toEqual([['character', 'MUSIC'], ['dialogue', 'hello']]); // unless there is one
+  });
+  it('survive export and import', () => {
+    const b = [block('scene', 'INT. A - DAY'), block('action', CUES.music + 'A waltz.'), block('character', 'JO'), block('dialogue', 'Hi.'), block('action', CUES.out), block('action', 'SOUND: A BANG'), block('action', 'She jumps.')];
+    for (const s of [parseFountain(blocksToFountain(b)).blocks, parseFdx(toFdx({ blocks: b, titlePage: { title: 'x' } } as any)).blocks]) expect(s.map(x => [x.el, textOf(x)])).toEqual(b.map(x => [x.el, textOf(x)]));
+  });
+});
+describe('colors', () => {
+  it('read codes, and nothing else', () => { expect(['#F2C94C', 'f2c94c', ' #abc '].map(readHex)).toEqual(['#f2c94c', '#f2c94c', '#aabbcc']); for (const x of ['', '#12', 'red', '#12345g', 'url(x)', 5, null]) expect(readHex(x)).toBeNull(); });
+  it('convert both ways', () => { for (const c of ['#f2c94c', '#000000', '#ffffff', '#ff0000', '#123456', '#b5b5b5']) { const { h, s, l } = toHsl(c); expect(fromHsl(h, s, l)).toBe(c); } });
+  it('can be read whatever is picked', () => {
+    for (let h = 0; h < 360; h += 9) for (const s of [0, 30, 70, 100]) for (const l of [0, 5, 30, 50, 70, 95, 100]) for (const dark of [true, false]) { const x = shades(fromHsl(h, s, l), dark); for (const [a, b] of [[x.accent, x.tint], [x.accent, dark ? '#1c1c1e' : '#fbfbf9'], [x.ink, x.accent]]) expect(contrast(a, b)).toBeGreaterThanOrEqual(4.49); }
   });
 });

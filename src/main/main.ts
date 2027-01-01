@@ -13,6 +13,7 @@ import { picturesIn } from '../shared/board';
 import { load } from '../shared/ydoc';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
 import { type Update, download, pickUpdate, startWindows, swapMac, unpackMac } from './updater';
+import { readHex } from '../shared/colors';
 import { cleanBook } from '../shared/friends';
 import { Library, writeSafely } from './library';
 
@@ -21,6 +22,10 @@ app.setName(config.name);
 const dirArg = process.argv.find(a => a.startsWith('--data-dir='))?.slice('--data-dir='.length);
 app.setPath('userData', dirArg ? path.resolve(dirArg) : path.join(app.getPath('appData'), config.name));
 
+// Used by the tests: show the window without ever taking the keyboard or mouse from whoever is at the computer.
+const background = process.argv.includes('--background');
+if (background && process.platform === 'darwin') app.setActivationPolicy('accessory');
+
 const ROOT = path.join(__dirname, '..');
 const ORIGIN = 'app://main';
 const mac = process.platform === 'darwin';
@@ -28,7 +33,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 let win: BrowserWindow | null = null;
 let library: Library;
-let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' }, hints: true, hidden: false, zoom: 1, muted: [], learned: [] };
+let settings: Settings = { theme: 'system', plainMode: true, me: { id: '', name: '' }, hints: true, hidden: false, zoom: 1, accent: '', muted: [], learned: [] };
 const relays = process.argv.find(a => a.startsWith('--relays='));
 let joins: string[] = [];
 const joinsFile = () => path.join(app.getPath('userData'), 'joins.json');
@@ -48,6 +53,7 @@ async function start() {
     if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
     if (typeof s.hints === 'boolean') settings.hints = s.hints;
     if (typeof s.hidden === 'boolean') settings.hidden = s.hidden;
+    settings.accent = readHex(s.accent) ?? '';
     if (s.zoom >= .5 && s.zoom <= 3) settings.zoom = +s.zoom;
     if (Array.isArray(s.learned)) settings.learned = s.learned.map(String);
     if (Array.isArray(s.muted)) settings.muted = s.muted.map(String);
@@ -80,7 +86,7 @@ app.on('before-quit', () => { quitting = true; });
 
 function openWindow() {
   const w = new BrowserWindow({
-    width: 1240, height: 860, minWidth: 760, minHeight: 500, show: false, title: config.name,
+    width: 1240, height: 860, minWidth: 760, minHeight: 500, show: false, focusable: !background, title: config.name,
     titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 14, y: 12 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f1efea',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true, backgroundThrottling: false,
@@ -88,7 +94,8 @@ function openWindow() {
   });
   win = w;
   w.setContentProtection(settings.hidden); // before it is first shown
-  w.once('ready-to-show', () => w.show());
+  if (background) w.setIgnoreMouseEvents(true);
+  w.once('ready-to-show', () => (background ? w.showInactive() : w.show()));
   w.loadURL(ORIGIN + '/index.html');
   // Nothing closes until the last words are on disk.
   let flushed = false;
@@ -164,6 +171,7 @@ handle('setSettings', async (s: Partial<Settings>) => {
   if (typeof s.plainMode === 'boolean') settings.plainMode = s.plainMode;
   if (typeof s.hints === 'boolean') settings.hints = s.hints;
   if (typeof s.hidden === 'boolean') { settings.hidden = s.hidden; win?.setContentProtection(s.hidden); buildMenu(); }
+  if (typeof s.accent === 'string') settings.accent = readHex(s.accent) ?? '';
   if (typeof s.zoom === 'number' && s.zoom >= .5 && s.zoom <= 3) settings.zoom = s.zoom;
   if (Array.isArray(s.learned)) settings.learned = s.learned.map(String).slice(0, 500);
   if (Array.isArray(s.muted)) settings.muted = s.muted.map(String).slice(0, 50);
@@ -277,8 +285,8 @@ function buildMenu() {
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
-      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character')] },
-    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Show or Hide Hints', 'hints'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
+      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character'), { type: 'separator' }, item('Add Music Cue', 'cue-music'), item('Add Sound Cue', 'cue-sound'), item('Add Lighting Cue', 'cue-lights'), item('Add End of Music', 'cue-out')] },
+    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
       { label: 'Size of Everything', submenu: [{ role: 'zoomIn', label: 'Bigger', accelerator: 'CmdOrCtrl+Alt+=' }, { role: 'zoomOut', label: 'Smaller', accelerator: 'CmdOrCtrl+Alt+-' }, { role: 'resetZoom', label: 'Normal', accelerator: 'CmdOrCtrl+Alt+0' }] }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
     { role: 'help', submenu: [item('Check for Updates…', 'update')] },

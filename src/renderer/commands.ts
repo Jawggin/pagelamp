@@ -184,6 +184,12 @@ export function insertLines(state: EditorState, nodes: Node[]): Transaction {
 export const wholeLines = (s: Slice) => { const out: Node[] = []; (s.content as Fragment).forEach(n => n.type.name === 'line' && out.push(n)); return out; };
 
 // ---------- used by the toolbar ----------
+/** A cue on a line of its own: this line if it is empty, otherwise the next one. */
+export function addCue(view: EditorView, text: string) {
+  const { state } = view, c = current(state), node = schema.node('line', { el: 'action' }, schema.text(text)); step(state);
+  const at = c.blank ? c.pos : c.pos + c.node.nodeSize, tr = c.blank ? state.tr.replaceWith(c.pos, c.pos + c.node.nodeSize, node) : state.tr.insert(at, node);
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + node.nodeSize - 1)).scrollIntoView()); step(view.state); view.focus();
+}
 export function setLineColor(view: EditorView, index: number, color: string | null) {
   const { doc } = view.state; if (index < 0 || index >= doc.childCount) return;
   const node = doc.child(index); if (node.attrs.color === color) return;

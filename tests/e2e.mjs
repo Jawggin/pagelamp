@@ -16,11 +16,19 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 const eq = assert.deepEqual;
 
+const opened = new Map();
 async function launch(dir, relay, extra = []) {
-  const app = await _electron.launch({ ...(process.env.APP && { executablePath: process.env.APP }), args: [...(process.env.APP ? [] : ['.']), `--data-dir=${dir}`, ...extra, ...(relay ? [`--relays=${relay}`] : [])], colorScheme: 'no-override' });
+  const app = await _electron.launch({ ...(process.env.APP && { executablePath: process.env.APP }), args: [...(process.env.APP ? [] : ['.']), `--data-dir=${dir}`, '--background', ...extra, ...(relay ? [`--relays=${relay}`] : [])], colorScheme: 'no-override' });
   const p = await app.firstWindow();
   const errors = [];
   p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  // The page behaves as if its window were in front, though it never is: someone may be using this computer.
+  await (await app.context().newCDPSession(p)).send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  // If a test fails, this shows which keys and focus changes really reached the window.
+  await p.evaluate(() => { const got = window.got = [], nm = e => e?.tagName === 'BUTTON' ? `[${(e.textContent || e.ariaLabel || '').slice(0, 16)}]` : e?.className?.toString().slice(0, 18) || e?.tagName || 'window', add = s => { got.push(Math.round(performance.now()) + ' ' + s); if (got.length > 400) got.shift(); };
+    addEventListener('keydown', e => add(`key ${e.key}${e.isTrusted ? '' : ' (fake)'}`), true); addEventListener('beforeinput', e => add(`${e.inputType}:${e.data}`), true); addEventListener('mousedown', e => add('mouse ' + nm(e.target)), true);
+    addEventListener('focusin', e => add('in ' + nm(e.target)), true); addEventListener('focusout', e => add('out ' + nm(e.target)), true); for (const k of ['blur', 'focus']) addEventListener(k, e => { if (e.target === window) add('window ' + k); }); });
+  opened.set(dir, [...(opened.get(dir) ?? []), p]);
   p.setDefaultTimeout(8000);
   await p.waitForSelector('.home, .script');
   const t = {
@@ -170,6 +178,26 @@ const scenarios = {
     await t.saved(); eq(t.errors, []); await t.app.close(); t = await launch(dir); p = t.p; await p.locator('.card-open').first().click(); await p.waitForSelector('.script'); eq(await list(), ['', '2 pictures on the Board', '']); await until(async () => String(await page()) === '2', 'after a restart'); eq(t.errors, []); await t.app.close();
   },
 
+  async palette(dir) {
+    let t = await launch(dir), { p } = t; const accent = () => p.evaluate(() => getComputedStyle(document.querySelector('.primary')).backgroundColor), kept = () => p.evaluate(() => window.api.getSettings().then(s => s.accent)), open = async () => { await t.menu('colors'); await p.waitForSelector('dialog.colors'); };
+    await t.app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; }); await p.waitForTimeout(150); const original = await accent(); eq(original, 'rgb(210, 226, 107)');
+    await open(); eq(await p.inputValue('.hex'), '#d2e26b'); eq(await p.getAttribute('.chip >> nth=0', 'aria-pressed'), 'true'); await p.click('[aria-label=Coral]'); eq(await accent(), 'rgb(240, 138, 108)'); await t.shot('palette'); await p.click('dialog >> text=Cancel'); await until(async () => (await accent()) === original, 'cancelled', 1500); eq(await kept(), '');
+    // The sliders, and an exact code
+    await open(); await p.locator('[aria-label=Color]').focus(); await p.evaluate(() => { const e = document.querySelector('[aria-label=Color]'); e.value = 200; e.dispatchEvent(new Event('input')); }); const blue = await p.inputValue('.hex'); assert.match(blue, /^#[0-9a-f]{6}$/); assert.notEqual(await accent(), original); await t.press('ArrowRight', 'ArrowRight'); assert.notEqual(await p.inputValue('.hex'), blue); await p.evaluate(() => { const e = document.querySelector('[aria-label=Strength]'); e.value = 0; e.dispatchEvent(new Event('input')); }); const [r, g, b] = (await accent()).match(/\d+/g); eq([r, r], [g, b]); eq(await p.inputValue('[aria-label=Color]'), '202');
+    await p.fill('.hex', 'zzz'); eq(await p.evaluate(() => document.querySelector('.hex').checkValidity()), false); await p.fill('.hex', '#F2C94C'); eq(await accent(), 'rgb(242, 201, 76)'); await p.click('dialog >> text=Save'); await until(async () => (await kept()) === '#f2c94c', 'saved');
+    await p.evaluate(() => window.api.setSettings({ accent: 'url(evil)' })); eq(await kept(), ''); await p.evaluate(() => window.api.setSettings({ accent: '#000000' })); eq(t.errors, []); await t.app.close();
+    // Remembered, and black is lightened enough to see
+    t = await launch(dir); p = t.p; await t.app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; }); await until(async () => +(await accent()).match(/\d+/)[0] > 90, 'readable'); await t.fresh(); await p.click('[aria-label=More]'); await p.click('.menu >> text=Colors'); await p.click('[aria-label=Original]'); await p.click('dialog >> text=Save'); await until(async () => (await kept()) === '', 'back'); eq(t.errors, []); await t.app.close();
+  },
+
+  async cues(dir) {
+    const t = await launch(dir), { p } = t; await t.fresh(); const pick = async w => { await p.click('.cue-button'); await p.click(`.menu button:has-text("${w}") >> nth=0`); };
+    await t.type('int. attic night'); await t.press('Enter'); await t.type('music: a slow waltz'); await t.press('Enter'); await t.type('Dust.'); eq(await t.lines(), [['scene', 'INT. ATTIC - NIGHT'], ['action', 'MUSIC: a slow waltz'], ['action', 'Dust.']]);
+    await pick('Sound'); await t.type('A floorboard.'); await t.press('Enter'); await t.type('ana: Hello?'); await t.press('Enter'); await click(t, 5); await t.press(END); await t.menu('cue-out'); await t.press('Enter'); await pick('Lights'); await t.type('They flicker.');
+    eq((await t.lines()).slice(3, 8), [['action', 'SOUND: A floorboard.'], ['character', 'ANA'], ['dialogue', 'Hello?'], ['action', 'MUSIC FADES OUT.'], ['action', 'LIGHTS: They flicker.']]); await t.shot('cues');
+    await t.menu('undo'); await t.menu('undo'); await until(async () => !JSON.stringify(await t.lines()).includes('LIGHTS'), 'undone'); await t.saved(); eq(t.errors, []); await t.app.close();
+  },
+
   async boards(dir) {
     const relay = await startRelay(), [a, b, code] = await two(dir, relay); const png = (t, c) => t.p.evaluate(c => { const x = document.createElement('canvas'); x.width = 900; x.height = 700; const g = x.getContext('2d'); for (let i = 0; i < 4000; i++) { g.fillStyle = `hsl(${c + Math.random() * 40} 60% ${Math.random() * 90}%)`; g.fillRect(Math.random() * 900, Math.random() * 700, 30, 30); } return x.toDataURL('image/png').split(',')[1]; }, c);
     const add = async (t, name, hue) => t.p.setInputFiles('.board input[type=file]', [{ name, mimeType: 'image/png', buffer: Buffer.from(await png(t, hue), 'base64') }]), tab = (t, n) => t.p.click(`.tabs >> text=${n}`);
@@ -195,7 +223,7 @@ const scenarios = {
     await a.p.click('dialog.friends >> text=Done'); await a.fresh(); await a.type('int. attic night'); await a.press('Enter'); await a.type('Dust.'); await a.p.fill('.title', 'The Attic'); await a.press('Enter');
     await a.p.click('.friends-button'); await a.p.click('.friend >> text=Invite'); assert(await a.p.evaluate(() => document.querySelector('.toast').matches(':popover-open'))); await a.shot('friends-toast'); await b.p.waitForSelector('.invite'); assert.match(await b.p.textContent('.invite'), /The Attic.*Ana invited you/); await b.shot('friends-invite'); eq((await b.p.evaluate(() => window.api.list())).length, 0); // nothing happens until he accepts
     await b.p.click('.invite >> text=Join'); await b.p.waitForSelector('.script'); await a.p.click('dialog.friends >> text=Done'); await same(a, b, 'joined by invitation'); await until(async () => (await link(a)).includes('Connected with Ben'), 'connected'); await b.type(' From Ben.'); await same(a, b, 'writing together');
-    const log = JSON.stringify(relay.log); for (const secret of [code, code.slice(7), 'Ana', 'Attic', 'ATTIC']) assert(!log.includes(secret), 'the relay learned ' + secret);
+    const log = JSON.stringify(relay.log); for (const secret of [code, code.slice(7), 'Ana', 'Attic', 'ATTIC']) { const at = log.search(new RegExp(secret.length > 6 ? secret : `(?<![\\w+/=-])${secret}(?![\\w+/=-])`)); assert(at < 0, `the relay learned ${secret}: ${log.slice(Math.max(0, at - 30), at + 30)}`); } // three letters can turn up by chance inside scrambled text, but not as a word
     // Ben leaves; Ana sees it, and an invitation waits for him
     await b.app.close(); await a.p.click('.friends-button'); await until(async () => (await pals(a))[0] === 'BenOffline', 'offline'); await a.p.click('dialog.friends >> text=Done'); await a.menu('new'); await until(async () => (await a.p.inputValue('.title')) === 'Untitled script', 'new script'); await a.type('int. barn day'); await a.p.fill('.title', 'The Barn'); await a.press('Enter');
     await a.menu('share'); await a.p.waitForSelector('.share-friends'); await a.shot('share-friends'); await a.p.click('.share-friends >> text=Ben'); await a.p.waitForSelector('.share .code'); await a.p.click('.share >> text=Done'); await a.p.click('.friends-button'); await until(async () => (await pals(a))[0] === 'BenOffline · invitation waiting', 'queued'); await a.saved();
@@ -271,11 +299,11 @@ const scenarios = {
     await p.click('.scenes li:nth-child(17) button'); await p.waitForTimeout(150);
     const lines = () => p.evaluate(() => [...document.querySelectorAll('#app .script > p')].map(e => e.textContent)), where = () => p.evaluate(() => { const s = getSelection(), r = document.querySelector('#app .scroller'); return [r.scrollTop, s.anchorNode?.textContent, s.anchorOffset, document.activeElement.className.includes('script')]; });
     const before = await lines(), spot = await where(); assert(spot[0] > 1000 && spot[3]);
-    const file = async () => { const d = (await p.evaluate(() => window.api.list()))[0]; return [d.updated, d.pages, d.title]; }, saved = await file();
+    const file = async () => { const d = (await p.evaluate(() => window.api.list()))[0]; return [d.updated, d.pages, d.title]; }; await until(async () => Date.now() - (await file())[0] > 1500, 'the save after importing'); const saved = await file();
     await p.click('[role=tab] >> text=Learn'); await p.waitForSelector('.lesson h1'); await t.shot('learn');
     await t.type('nothing should reach the script'); await p.click('[role=tab] >> text=Script'); eq(await where(), spot); eq(await lines(), before);
     // Practice: fix a broken heading, format only
-    await p.click('[role=tab] >> text=Learn'); eq(await p.textContent('.progress'), '0 of 34 lessons done. Take them in any order.');
+    await p.click('[role=tab] >> text=Learn'); eq(await p.textContent('.progress'), '0 of 44 lessons done. Take them in any order.');
     await p.click('.lessons >> text=Scene headings'); await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); eq(await p.locator('.checks .ok').count(), 0);
     await t.type('int. moon base'); eq(await p.locator('.checks .ok').count(), 2); await t.type(' - night'); await until(async () => (await p.textContent('.verdict')).includes('looks right'), 'verdict'); await t.shot('practice');
     await t.press(`${MOD}+z`); await t.menu('undo'); eq(await lines(), before); // undo stays on the practice page
@@ -283,9 +311,9 @@ const scenarios = {
     await until(async () => p.evaluate(() => document.querySelector('#learn').hidden), 'back on script'); eq(await lines(), before); eq(await file(), saved); eq((await p.evaluate(() => window.api.list())).length, 1);
     // Every lesson opens, fits, and its practice page works
     await p.click('[role=tab] >> text=Learn');
-    const n = await p.locator('.lessons ul button').count(); eq(n, 39); // the guide, 34 lessons, 4 scenes
+    const n = await p.locator('.lessons ul button').count(); eq(n, 49); // the guide, 44 lessons, 4 scenes
     for (const w of [760, 900, 1100, 1200, 1225, 1230, 1235, 1240, 1400]) { await t.app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 860), w); await until(() => p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lessons to fit at ${w}`, 3000); } await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1240, 860));
-    for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i > 0 && i < 35) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
+    for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i > 0 && i < 45) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
     // The quick guide: from the script's menu, and on to a lesson
     if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.click('[role=tab] >> text=Script'); await p.click('[aria-label=More]'); await p.click('.menu >> text=When to use what'); await p.waitForSelector('.guide'); await t.shot('guide'); await p.click('.guide button >> text=Time jumps'); eq(await p.textContent('.lesson h1'), 'When to start a new scene');
     // Example scene, notes lined up and not overlapping, then a copy of my own
@@ -295,8 +323,8 @@ const scenarios = {
     await p.click('[role=tab] >> text=Learn'); assert(!(await p.textContent('.sample-text')).includes('Mine now')); eq((await p.evaluate(() => window.api.list())).length, 2);
     // Progress survives a restart
     await p.click('.lessons >> text=Say less'); await p.click('text=Mark as done'); await p.waitForTimeout(150); await t.app.close(); eq(t.errors, []);
-    t = await launch(dir); p = t.p; await p.click('[role=tab] >> text=Learn'); assert.match(await p.textContent('.progress'), /^2 of 34/); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 640)); await p.waitForTimeout(200); await t.shot('learn-narrow');
-    for (let i = 0; i < 39; i++) { await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} is cut off in a small window`); }
+    t = await launch(dir); p = t.p; await p.click('[role=tab] >> text=Learn'); assert.match(await p.textContent('.progress'), /^2 of 44/); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 640)); await p.waitForTimeout(200); await t.shot('learn-narrow');
+    for (let i = 0; i < 49; i++) { await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} is cut off in a small window`); }
     eq(t.errors, []); await t.app.close();
   },
 
@@ -622,7 +650,7 @@ const want = process.argv.slice(2), names = want.length ? want : Object.keys(sce
 const queue = [...names], results = [], run = async n => {
   const dir = mkdtempSync(path.join(tmpdir(), 'e2e-')); const t0 = Date.now();
   try { await Promise.race([scenarios[n](dir), new Promise((_, no) => setTimeout(() => no(new Error('timed out after 60s')), 60000).unref())]); console.log(`PASS ${n} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); return true; }
-  catch (e) { console.log(`FAIL ${n}\n${(e.stack ?? e).toString().slice(0, 1800)}`); return false; }
+  catch (e) { for (const [d, ps] of opened) if (d.startsWith(dir)) for (const q of ps) console.log('KEYS', n, await q.evaluate(() => got.join(' | ')).catch(() => 'closed')); console.log(`FAIL ${n}\n${(e.stack ?? e).toString().slice(0, 1800)}`); return false; }
   finally { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a failed scenario may still have its app open */ } }
 };
 await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) results.push(await run(queue.shift())); })); // four at a time

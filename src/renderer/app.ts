@@ -7,6 +7,7 @@ import { Writer, write } from './write';
 import type { Opened } from '../shared/api';
 import type { Script } from '../shared/script';
 import { learnView } from './learn';
+import { colorsDialog, paint } from './colors';
 import { updateButton } from './update';
 import { h, nav, toggleHidden } from './ui';
 
@@ -73,6 +74,7 @@ const openWaiting = () => importScript(open, writer ?? undefined, api.takeFile);
 api.onMenu(c => {
   if (c === 'update') { updates.look(true); return; }
   if (c === 'friends') { if (!document.querySelector('dialog[open]')) friends?.show(); return; }
+  if (c === 'colors') { if (!document.querySelector('dialog[open]')) colorsDialog(); return; }
   if (c === 'hidden') { toggleHidden(); return; }
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
   if (c === 'board') { if (!document.querySelector('dialog[open]')) show(side === 'Board' ? 'Script' : 'Board'); return; }
@@ -84,6 +86,7 @@ api.onMenu(c => {
   else if (c === 'undo' || c === 'redo') document.execCommand(c);
 });
 api.onFlush(async () => { await writer?.flush(); });
+api.getSettings().then(s => paint(s.accent));
 showHome().then(openWaiting);
 let friends: Friends | null = null;
 friendsList({ join: c => { showLearn(false); join(c); }, script: () => writer?.offer ?? null }).then(f => { friends = f; setFriends(f); corner.append(f.button); });
