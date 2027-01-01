@@ -28,6 +28,7 @@ import { castPages } from './cast';
 import { drawer } from './drawer';
 import { reviewPanel } from './review';
 import { RESTORE } from '../shared/versions';
+import { ACCEPT } from '../shared/suggest';
 import { type VersionTools, saveVersion, versionsDialog } from './versions';
 import { type Board, board, saveBoard } from './board';
 import { copyNames } from '../shared/copies';
@@ -153,7 +154,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const pane = practice ? undefined : board(doc, id); if (!practice) { refs = sceneRefs(doc, id, { paper: () => mount.parentElement, opened: () => { side2?.close(); review?.close(); if (!extras!.panel.hidden) extras!.toggle(false); }, back: () => view.focus() }); pics = scenePics(view, doc, mount, line => refs!.toggle(line)); side2 = drawer(view, doc, id, { paper: () => mount.parentElement, opened: () => { refs?.close(); review?.close(); showCards(false); showCast(false); if (!extras!.panel.hidden) extras!.toggle(false); } }); review = reviewPanel(view, doc, id, opened.info.ignored ?? [], { paper: () => mount.parentElement, opened: () => { refs?.close(); side2?.close(); showCards(false); showCast(false); if (!extras!.panel.hidden) extras!.toggle(false); }, go: (line, from, to) => { jump(line); if (from === undefined) return; const at = cmd.posOf(view.state.doc, line) + 1, n = view.state.doc.child(line).content.size; view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at + Math.min(from, n), at + Math.min(to ?? from, n)))); } }); extras.whenOpened(() => { refs!.close(); side2!.close(); review!.close(); }); }
   const shelf = { missing: async () => { const want = picturesIn(doc); if (!want.length) return []; const have = new Set(await api.pictures(id)); return want.filter(n => !have.has(n)); }, find: async (n: string) => (picturesIn(doc).includes(n) ? api.picture(id, n) : null), keep: async (n: string, b: Uint8Array) => { await api.keepPicture(id, n, b); pane?.arrived(); refs?.refresh(); cast?.refresh(); } };
   const onCards = () => cards?.refresh(); doc.getMap(CARDS).observe(onCards);
-  const undoer = yUndoPluginKey.getState(view.state)!.undoManager; undoer.addToScope(doc.getMap(CARDS)); undoer.addTrackedOrigin(CARD_EDIT); undoer.addTrackedOrigin(RESTORE); undoer.addToScope(doc.getMap(CAST)); undoer.addTrackedOrigin(CAST_EDIT);
+  const undoer = yUndoPluginKey.getState(view.state)!.undoManager; undoer.addToScope(doc.getMap(CARDS)); undoer.addTrackedOrigin(CARD_EDIT); undoer.addTrackedOrigin(RESTORE); undoer.addToScope(doc.getMap(CAST)); undoer.addTrackedOrigin(CAST_EDIT); undoer.addToScope(doc.getMap('notes')); undoer.addTrackedOrigin(ACCEPT);
   const onCast = () => { cast?.refresh(); link?.look(); refresh(true); }; doc.getMap(CAST).observe(onCast); // what is written on a card undoes with everything else
   const onBoard = () => { cards?.refresh(); link?.look(); pics?.refresh(); refs?.refresh(); refresh(true); };
   doc.getMap(BOARD).observeDeep(onBoard);
@@ -507,6 +508,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'export-contest': forContest(); return true;
         case 'export-personal': forMe(); return true;
         case 'dual': atOnce(); return true;
+        case 'suggest': extras!.suggest(); return true;
         case 'cue-music': cmd.addCue(view, CUES.music); return true;
         case 'cue-sound': cmd.addCue(view, CUES.sound); return true;
         case 'cue-lights': cmd.addCue(view, CUES.lights); return true;

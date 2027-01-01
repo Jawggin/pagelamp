@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { FRAGMENT } from './ydoc';
 import { lineId, lineText, moves } from './moves';
 import { CATCH_UP, MERGED } from './sync';
+import { type Edit, readEdits } from './suggest';
 
 export interface Me { id: string; name: string }
 export interface Person { id: string; name: string; color: string }
@@ -29,7 +30,7 @@ export function signEdits(d: Y.Doc, me: Me) { const k = String(d.clientID); if (
 
 // ---------- notes ----------
 export interface Reply { id: string; text: string; by: string; at: number }
-export interface Note { replies: Reply[]; id: string; text: string; by: string; to: string; at: number; done: boolean; quote: string; line: number }
+export interface Note { replies: Reply[]; id: string; text: string; by: string; to: string; at: number; done: boolean; quote: string; line: number; /** A suggested change, and what came of it. */ change?: Edit[]; answer?: 'yes' | 'no' }
 const notes = (d: Y.Doc) => d.getMap<Y.Map<any>>('notes');
 const kids = (d: Y.Doc) => d.getXmlFragment(FRAGMENT).toArray() as Y.XmlElement[];
 const plainText = (e: Y.XmlElement) => e.toArray().map(t => (t instanceof Y.XmlText ? t.toDelta().map((x: any) => (typeof x.insert === 'string' ? x.insert : '')).join('') : '')).join('');
@@ -78,7 +79,8 @@ export function listNotes(d: Y.Doc): Note[] {
   return [...notes(d).entries()].map(([id, m]) => {
     let line = where(m.get('pin')); if (line < 0 && m.get('was')) line = where(m.get('was'));
     if (line < 0 && m.get('quote')) { const same = all.map((e, i) => i).filter(i => plainText(all[i]).slice(0, 80) === m.get('quote')); if (same.length === 1) line = same[0]; }
-    return { id, replies: repliesOf(m), text: String(m.get('text') ?? ''), by: m.get('by'), to: m.get('to') ?? '', at: Number(m.get('at')) || 0, done: !!m.get('done'), quote: String(m.get('quote') ?? ''), line };
+    const change = m.get('change') ? readEdits(m.get('change')) : null, answer = m.get('answer');
+    return { id, replies: repliesOf(m), ...(change && { change, ...(['yes', 'no'].includes(answer) && { answer }) }), text: String((change ? m.get('say') : m.get('text')) ?? ''), by: m.get('by'), to: m.get('to') ?? '', at: Number(m.get('at')) || 0, done: !!m.get('done'), quote: String(m.get('quote') ?? ''), line };
   }).sort((a, b) => (a.line < 0 ? 1 : b.line < 0 ? -1 : a.line - b.line) || a.at - b.at);
 }
 

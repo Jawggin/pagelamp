@@ -315,3 +315,7 @@ ins { text-decoration: none; background: light-dark(#d5f0dd, #1f4630); color: li
 
 /* names on copies */
 .field.tall { display: grid; gap: 7px; } .field.tall textarea { width: 100%; resize: vertical; padding: 10px 12px; line-height: 1.5; }
+
+/* suggested changes */
+dialog.suggest-dialog { width: min(680px, 94vw); } .suggest-rows { display: grid; gap: 8px; max-height: 46vh; overflow: auto; margin-bottom: 12px; padding: 2px; } .suggest-row { display: grid; grid-template-columns: 128px 1fr auto auto; gap: 4px; align-items: start; } .suggest-row textarea { field-sizing: content; resize: none; min-height: 34px; font: 14px/1.4 'Courier Prime', monospace; padding: 8px 10px; } .suggest-row.cut textarea { text-decoration: line-through; opacity: .5; } .suggest-open { margin-top: 6px; }
+.suggestion { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin: 6px 0; font-size: 12px; } .suggestion-line + .suggestion-line { margin-top: 7px; } .note-card .suggestion p { margin: 1px 0 0; font: 13px/1.4 'Courier Prime', monospace; } .suggestion ins, .suggestion del { border-radius: 3px; text-decoration-thickness: 1px; } .suggestion ins { background: light-dark(#d3f2d6, #1f4a2a); text-decoration: none; } .suggestion del { background: light-dark(#fbdcdc, #552a2a); } .verdict { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; } .verdict p { width: 100%; }
