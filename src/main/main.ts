@@ -5,11 +5,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import config from '../../app.config.json';
 import type { Format, Place, Settings, Sort } from '../shared/api';
-import { block, type Script } from '../shared/script';
+import { block, type Script, upper } from '../shared/script';
 import { parseFountain, toFountain } from '../shared/fountain';
 import { parseFdx, toFdx } from '../shared/fdx';
 import { type PdfExtras, toPdf } from '../shared/pdf';
-import { picturesIn } from '../shared/board';
+import { isPictureName, listScenes, picturesIn, readBoard, taggedLines } from '../shared/board';
+import { boardSheet, scriptSheets } from '../shared/paper';
+import { copyNames } from '../shared/copies';
+import { paperToPdf, printPaper, servePaper } from './paper';
 import { load } from '../shared/ydoc';
 import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile';
 import { type Update, download, pickUpdate, startWindows, swapMac, unpackMac } from './updater';
@@ -69,6 +72,7 @@ async function start() {
   nativeTheme.themeSource = settings.theme;
   protocol.handle('app', async req => {
     const u = new URL(req.url), rel = path.normalize(decodeURIComponent(u.pathname)).replace(/^[/\\]+/, '') || 'index.html';
+    if (u.host === 'paper') return servePaper(u, path.join(ROOT, 'dist', 'renderer'));
     const file = path.join(ROOT, 'dist', 'renderer', rel);
     if (u.host !== 'main' || !file.startsWith(path.join(ROOT, 'dist', 'renderer') + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
@@ -283,6 +287,32 @@ handle('installUpdate', async () => {
   } catch (e) { updating = false; await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); throw e; }
 });
 handle('copy', (t: string) => clipboard.writeText(String(t)));
+let fonts: Promise<Uint8Array[]> | null = null;
+async function makePdf(s: Script, extras: PdfExtras) {
+  fonts ??= Promise.all(['Regular', 'Bold', 'Italic', 'BoldItalic'].map(async n => new Uint8Array(await fs.readFile(path.join(ROOT, 'dist', 'renderer', 'fonts', `CourierPrime-${n}.ttf`)))));
+  const [regular, bold, italic, boldItalic] = await fonts; return toPdf(s, { regular, bold, italic, boldItalic }, config.name, extras);
+}
+handle('exportCopies', async (s: Script, given: string[]) => {
+  const names = copyNames(Array.isArray(given) ? given.join('\n') : ''), title = fileName(s.titlePage.title), file = (n: string) => `${title} (copy for ${fileName(n)})`; if (!names.length) return null;
+  const files: [string, string][] = []; let to = '';
+  if (names.length === 1) {
+    const r = await dialog.showSaveDialog(win!, { title: 'Export PDF', defaultPath: path.join(app.getPath('documents'), `${file(names[0])}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] }); if (r.canceled || !r.filePath) return null; files.push([names[0], to = r.filePath]);
+  } else {
+    const r = await dialog.showOpenDialog(win!, { title: `Where should the ${names.length} PDFs go?`, buttonLabel: 'Save here', defaultPath: app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] }); if (r.canceled || !r.filePaths[0]) return null; to = r.filePaths[0];
+    const taken = new Set((await fs.readdir(to)).map(f => f.toLowerCase())); // never write over a file that is already there
+    for (const n of names) { let f = `${file(n)}.pdf`; for (let k = 2; taken.has(f.toLowerCase()); k++) f = `${file(n)} ${k}.pdf`; taken.add(f.toLowerCase()); files.push([n, path.join(to, f)]); }
+  }
+  const missing = new Set<string>(); for (const [n, f] of files) { const pdf = await makePdf(s, { copyFor: n }); pdf.missing.forEach(c => missing.add(c)); await writeSafely(f, pdf.bytes); }
+  return { path: to, count: files.length, missing: [...missing] };
+});
+handle('printScript', (s: Script) => printPaper(scriptSheets(s)));
+handle('exportBoard', async (title: string, state: Uint8Array, id: string) => {
+  const doc = load(state), items = readBoard(doc); if (!items.length) throw new Error('The Board is empty.');
+  const r = await dialog.showSaveDialog(win!, { title: 'Export Board', defaultPath: path.join(app.getPath('documents'), `${fileName(title)} (board).pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] }); if (r.canceled || !r.filePath) return null;
+  const pics = new Map<string, Uint8Array>(); for (const n of new Set(items.flatMap(i => i.pic ?? []))) { const b = isPictureName(n) ? await library.picture(id, n) : null; if (b) pics.set(n, b); }
+  const scenes = new Map(listScenes(doc).map((x, n) => [x.line, `${n + 1}  ${upper(x.text) || 'New scene'}`])), tags = new Map([...taggedLines(doc)].map(([k, line]) => [k, scenes.get(line) ?? '']));
+  await writeSafely(r.filePath, await paperToPdf(boardSheet(String(title || 'Untitled script').slice(0, 200), items.filter(i => i.kind === 'note' || pics.has(i.pic!)), tags), pics)); return r.filePath;
+});
 handle('exportFile', async (s: Script, format: Format, extras: PdfExtras = {}) => {
   const kind = { pdf: 'PDF', fountain: 'Fountain', fdx: 'Final Draft' }[format];
   if (!kind) throw new Error('Unknown format');
@@ -291,9 +321,7 @@ handle('exportFile', async (s: Script, format: Format, extras: PdfExtras = {}) =
   if (r.canceled || !r.filePath) return null;
   let missing: string[] = [], notePages = 0;
   if (format === 'pdf') {
-    const font = async (n: string) => new Uint8Array(await fs.readFile(path.join(ROOT, 'dist', 'renderer', 'fonts', `CourierPrime-${n}.ttf`)));
-    const [regular, bold, italic, boldItalic] = await Promise.all(['Regular', 'Bold', 'Italic', 'BoldItalic'].map(font));
-    const pdf = await toPdf(s, { regular, bold, italic, boldItalic }, config.name, extras);
+    const pdf = await makePdf(s, extras);
     missing = pdf.missing; notePages = pdf.notePages;
     await writeSafely(r.filePath, pdf.bytes);
   } else await writeSafely(r.filePath, format === 'fdx' ? toFdx(s) : toFountain(s));
@@ -309,7 +337,7 @@ function buildMenu() {
     { label: 'File', submenu: [
       item('New Script', 'new', 'CmdOrCtrl+N'), item('New from a Story Shape…', 'start'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
       item('Share…', 'share'), item('Join a Script…', 'join'), item('Friends…', 'friends', 'CmdOrCtrl+Shift+F'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
-      item('Title Page…', 'titlepage'), item('Save a Version…', 'version', 'CmdOrCtrl+Shift+S'), item('Versions…', 'versions'), { type: 'separator' }, item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
+      item('Title Page…', 'titlepage'), item('Save a Version…', 'version', 'CmdOrCtrl+Shift+S'), item('Versions…', 'versions'), { type: 'separator' }, item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export PDF with a Name on Each Copy…', 'export-copies'), item('Export Board as PDF…', 'export-board'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'), { type: 'separator' }, item('Print…', 'print', 'CmdOrCtrl+P'),
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },

@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { BOARD, BOARD_EDIT, type Item, MAX_ITEMS, MAX_PICTURE, MAX_TEXT, REACH, addItems, changeItem, listScenes, pictureName, pictureSize, readBoard, removeItem, tagScene, taggedLines } from '../shared/board';
 import { appear, slideFrom } from './motion';
 import { upper } from '../shared/script';
-import { FRAGMENT } from '../shared/ydoc';
+import { FRAGMENT, readTitlePage, save } from '../shared/ydoc';
 import { api, attempt, btn, h, key, menu, toast } from './ui';
 
 const LONG = 1600, WIDE = 280, GAP = 20, ROOM = 600, STEPS = [.25, .5, .75, 1, 1.25, 1.5, 2];
@@ -22,6 +22,10 @@ export async function prepare(f: File): Promise<{ bytes: Uint8Array; w: number; 
   throw new Error('That picture could not be added.');
 }
 
+export async function saveBoard(doc: Y.Doc, id: string) {
+  if (!readBoard(doc).length) { toast('There is nothing on the Board yet.'); return; }
+  const f = await attempt(() => api.exportBoard(readTitlePage(doc).title, save(doc), id)); if (f) toast(`Exported to ${f.split(/[\\/]/).pop()}`);
+}
 export interface Board { el: HTMLElement; show(on: boolean): void; reveal(item: string): void; menu(c: string): boolean; arrived(): void; stop(): void }
 export function board(doc: Y.Doc, id: string): Board {
   const map = doc.getMap(BOARD), undo = new Y.UndoManager(map, { trackedOrigins: new Set([BOARD_EDIT]), captureTimeout: 0 });
@@ -171,11 +175,11 @@ export function board(doc: Y.Doc, id: string): Board {
   scroller.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); if (Math.round(raw * 100) !== Math.round(z * 100)) raw = z; raw = Math.min(2, Math.max(.25, raw * Math.exp(-Math.max(-25, Math.min(25, e.deltaY)) / 100))); zoom(raw, e); }, { passive: false });
 
   const choosePictures = () => picker.click();
-  const empty = h('div', { class: 'board-empty' }, h('h2', {}, 'A place for the look of your script'), h('p', {}, 'Drop in pictures of places, faces, clothes, light and color. Copy and paste works too.'), h('button', { type: 'button', class: 'primary big', onclick: choosePictures }, 'Add pictures'), h('p', { class: 'note' }, 'The board stays with this script. It never appears in your exports.'));
+  const empty = h('div', { class: 'board-empty' }, h('h2', {}, 'A place for the look of your script'), h('p', {}, 'Drop in pictures of places, faces, clothes, light and color. Copy and paste works too.'), h('button', { type: 'button', class: 'primary big', onclick: choosePictures }, 'Add pictures'), h('p', { class: 'note' }, 'The board stays with this script. It is never part of the script itself.'));
   const el = h('div', { class: 'board',
     ondragover: (e: DragEvent) => { if (!isDrop(e)) return; e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; el.classList.add('dropping'); }, ondragleave: (e: DragEvent) => { if (!el.contains(e.relatedTarget as Node)) el.classList.remove('dropping'); },
     ondrop: (e: DragEvent) => { el.classList.remove('dropping'); if (!isDrop(e)) return; e.preventDefault(); const f = [...e.dataTransfer!.files]; if (f.length) addFiles(f, e); else toast('That only dropped a link. Copy the picture itself and paste it here.', true); } },
-    h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Board' }, h('button', { type: 'button', onclick: choosePictures }, 'Add pictures'), h('button', { type: 'button', onclick: () => addNote() }, 'Add note'), h('span', { class: 'fill' }),
+    h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Board' }, h('button', { type: 'button', onclick: choosePictures }, 'Add pictures'), h('button', { type: 'button', onclick: () => addNote() }, 'Add note'), h('span', { class: 'fill' }), btn('Export PDF', 'The whole Board on one sheet, to send or print', () => { leaveNote(); saveBoard(doc, id); }, { class: 'quiet' }),
       btn('Undo', '', () => undo.undo(), { class: 'quiet' }), btn('Redo', '', () => undo.redo(), { class: 'quiet' }), h('div', { class: 'zoom', role: 'group', 'aria-label': 'Board size' }, btn('−', 'Smaller', () => step(-1), { class: 'quiet' }), now, btn('+', 'Bigger', () => step(1), { class: 'quiet' }))),
     h('div', { class: 'board-body' }, scroller, empty), picker);
   const changed = () => draw(), resized = new ResizeObserver(() => { if (shown) size(); });
@@ -187,6 +191,7 @@ export function board(doc: Y.Doc, id: string): Board {
     menu(c) {
       if (document.querySelector('dialog[open]')) return true;
       switch (c) {
+        case 'export-board': leaveNote(); saveBoard(doc, id); return true;
         case 'undo': if (editing) document.execCommand('undo'); else undo.undo(); return true;
         case 'redo': if (editing) document.execCommand('redo'); else undo.redo(); return true;
         case 'zoom-in': step(1); return true; case 'zoom-out': step(-1); return true; case 'zoom-reset': zoom(1); return true; case 'zoom-fit': fit(); return true;

@@ -29,7 +29,8 @@ import { drawer } from './drawer';
 import { reviewPanel } from './review';
 import { RESTORE } from '../shared/versions';
 import { type VersionTools, saveVersion, versionsDialog } from './versions';
-import { type Board, board } from './board';
+import { type Board, board, saveBoard } from './board';
+import { copyNames } from '../shared/copies';
 import { newCode } from '../shared/code';
 import { shareDialog, status as linkStatus } from './share';
 import { together, togetherPlugin } from './together';
@@ -375,12 +376,20 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     const who = h('select', { 'aria-label': 'Whose lines to mark' }, h('option', { value: '' }, 'Nobody'), charactersIn(cmd.lines(view.state.doc)).map(n => h('option', { value: n }, n)));
     if (await ask('PDF for actors', [h('p', {}, 'Adds scene numbers in the margins. You can also mark one person’s lines in yellow.'), h('label', { class: 'field' }, 'Mark lines for', who)], 'Export')) await exportAs('pdf', { label: who.value ? who.value.toLowerCase() : 'actors', sceneNumbers: true, highlight: who.value || undefined });
   }
+  const written = () => { const script = { blocks: docBlocks(view.state.doc), titlePage: readTitlePage(doc) }; if (script.blocks.some(b => !isBlank(b.el, b.runs.map(r => r.t).join('')))) return script; toast('Write something first.'); return null; };
+  async function forReaders() {
+    const script = written(); if (!script) return; const box = h('textarea', { rows: 5, placeholder: 'Ana\nBen', 'aria-label': 'Names, one on each line', autofocus: true, required: true });
+    if (!(await ask('A name on each copy', [h('p', {}, 'Each person gets their own PDF, with their name faintly across every page. If a copy gets around, you can tell whose it was.'), h('label', { class: 'field tall' }, 'Who is it for? One name on each line.', box)], 'Export')) || !copyNames(box.value).length) { view.focus(); return; }
+    const r = await attempt(() => api.exportCopies(script, copyNames(box.value))); if (r) toast(r.missing.length ? `Exported, but these characters print as “?”: ${r.missing.slice(0, 8).join(' ')}` : r.count === 1 ? `Exported to ${r.path.split(/[\\/]/).pop()}` : `${r.count} PDFs are in ${r.path.split(/[\\/]/).pop()}.`, r.missing.length > 0); view.focus();
+  }
+  async function print() { const script = written(); if (script && (await attempt(() => api.printScript(script)))) toast('Sent to your printer.'); view.focus(); }
+  const exportBoard = () => saveBoard(doc, id);
   const forContest = () => exportAs('pdf', { label: 'contest', anonymous: true });
   function forMe() {
     const l = pagesKey.getState(view.state)!.layout, all = listPeople(doc), page = (line: number) => l.pages.findIndex(p => p.lines.some(x => x.block === line)) + 1;
     return exportAs('pdf', { label: 'my notes', notes: listNotes(doc).filter(n => !n.done).map(n => ({ page: n.line >= 0 && page(n.line) ? `p. ${page(n.line)}` : '(removed)', quote: n.line >= 0 ? view.state.doc.child(n.line).textContent : n.quote, text: [n.text, ...n.replies.map(r => `${all.find(p => p.id === r.by)?.name ?? 'Someone'} replied: ${r.text}`)].join('\n'), by: all.find(p => p.id === n.by)?.name ?? 'Someone' })) });
   }
-  const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'PDF for actors…', hint: 'scene numbers, marked lines', do: forActors }, { label: 'PDF for a contest', hint: 'title only, no names', do: forContest }, { label: 'PDF for me', hint: 'with open notes at the end', do: forMe }, null, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
+  const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'PDF for actors…', hint: 'scene numbers, marked lines', do: forActors }, { label: 'PDF for a contest', hint: 'title only, no names', do: forContest }, { label: 'PDF for me', hint: 'with open notes at the end', do: forMe }, { label: 'PDF with a name on each copy…', hint: 'to trace who shared it', do: forReaders }, ...(practice ? [] : [{ label: 'Board as PDF', hint: 'pictures and notes', do: exportBoard }]), null, { label: 'Print…', hint: key('Mod+P'), do: print }, null, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
   const theme = (t: Settings['theme'], label: string) => ({ label, checked: settings.theme === t, do: async () => { Object.assign(settings, await api.setSettings({ theme: t })); view.focus(); } });
   const toggleSide = () => { glide(mount.parentElement, () => { root.firstElementChild!.classList.toggle('no-side'); }); view.focus(); };
 
@@ -503,6 +512,9 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'cue-lights': cmd.addCue(view, CUES.lights); return true;
         case 'cue-out': cmd.addCue(view, CUES.out); return true;
         case 'read': voice.button.click(); return true;
+        case 'export-copies': forReaders(); return true;
+        case 'export-board': if (!practice) exportBoard(); return true;
+        case 'print': print(); return true;
         case 'export-fdx': exportAs('fdx'); return true;
         case 'export-fountain': exportAs('fountain'); return true;
       }

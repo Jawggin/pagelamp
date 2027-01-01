@@ -47,6 +47,11 @@ export interface Api {
   openUpdatePage(): Promise<void>;
   onUpdateProgress(f: (percent: number) => void): void;
   exportFile(script: Script, format: Format, extras?: PdfExtras): Promise<{ path: string; missing: string[]; notePages: number } | null>;
+  /** One PDF for each reader, with their name across every page. */
+  exportCopies(script: Script, names: string[]): Promise<{ path: string; count: number; missing: string[] } | null>;
+  exportBoard(title: string, state: Uint8Array, id: string): Promise<string | null>;
+  /** False if the print window was closed without printing. */
+  printScript(script: Script): Promise<boolean>;
   setVoices(id: string, voices: Record<string, string>): Promise<void>;
   setPlace(id: string, p: Place): Promise<void>;
   /** What the grammar checker thinks of each line. It runs on this computer. */
