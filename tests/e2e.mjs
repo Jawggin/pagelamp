@@ -3,9 +3,10 @@
 //   npm run e2e -- typing  just one
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { createReadStream, mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { startRelay } from './relay.mjs';
@@ -430,6 +431,35 @@ const scenarios = {
     await click(b, 1); await b.press(END); await b.type(' Still.'); await a.p.waitForSelector('.verdict >> text=changed here since'); await a.p.click('.verdict >> text=Decline'); await until(async () => await b.p.locator('.pin').count() === 0, 'declined'); await same(a, b, 'left alone'); assert((await a.lines())[1][1].endsWith('Still.')); await a.p.click('text=Show done'); await a.p.waitForSelector('.note-card.done >> text=Declined');
     // Nothing different means nothing to suggest
     await b.menu('suggest'); await b.p.click('dialog .primary'); await b.p.waitForSelector('.toast >> text=Nothing was different'); await finish(relay, a, b);
+  },
+
+  async betterVoices(dir) {
+    // VOICE_KIT is a folder with the real files, laid out as they are online. Without it, only the refusals are checked.
+    const kit = process.env.VOICE_KIT, asked = []; let mode = 'bad'; const server = createServer(async (q, r) => { asked.push(q.url); if (mode === 'bad') { r.end('this is not a voice'); return; } const f = path.join(kit, decodeURIComponent(q.url)); if (mode === 'slow') { const b = readFileSync(f); r.write(b.subarray(0, 4e6)); return; } createReadStream(f).pipe(r); }); await new Promise(r => server.listen(0, r)); const at = `--voice-feed=http://localhost:${server.address().port}`;
+    let t = await launch(dir, undefined, [at]), { p } = t; await t.fresh(); for (const l of ['int. house night', 'Rain.', 'ana: Hello there, is anyone home?', 'ben: No, nobody at all.']) { await t.type(l); await t.press('Enter'); } await t.menu('voices'); await p.waitForSelector('.better >> text=28 better voices'); await p.waitForTimeout(200); await t.shot('better'); await p.click('.better >> text=Get them'); await p.waitForSelector('.toast.bad'); assert.match(await p.textContent('.toast'), /were not used/); eq(readdirSync(path.join(dir, 'voices')), []); eq(asked, ['/onnx/model_quantized.onnx']);
+    eq(await p.evaluate(() => window.api.voiceSay('Hi', 'kokoro:af_heart', 1).then(() => 'spoke', e => /not on this computer/.test(e.message))), true); eq(await p.evaluate(() => window.api.writeAudio('/tmp/pagelamp-should-not-exist', new Uint8Array(3)).then(() => 'wrote', e => /Not allowed/.test(e.message))), true);
+    if (!kit) console.log('  real voices SKIPPED (no VOICE_KIT)'); else {
+      mode = 'slow'; await p.evaluate(() => document.querySelector('.toast')?.remove()); await p.click('.better >> text=Get them'); await p.waitForSelector('.better progress'); await until(() => p.evaluate(() => document.querySelector('.better progress').value > 0), 'progress'); await p.click('.better >> text=Stop'); await p.waitForSelector('.better >> text=Get them'); eq(readdirSync(path.join(dir, 'voices')), []);
+      mode = 'good'; await p.click('.better >> text=Get them'); await p.waitForSelector('.better >> text=are on this computer', { timeout: 30000 }); eq(await p.locator('[aria-label="Voice for ANA"] optgroup').first().locator('option').count(), 28); await p.waitForTimeout(200); await t.shot('better-ready'); await p.click('dialog .primary');
+      // Reading with them (the window is muted): every line, in order, and nobody else's voice
+      await p.evaluate(() => { window.heard = []; const C = AudioContext.prototype.createBufferSource; AudioContext.prototype.createBufferSource = function () { const s = C.call(this); queueMicrotask(() => heard.push([s.buffer.duration, Math.max(...s.buffer.getChannelData(0).slice(0, 48000).map(Math.abs)), document.querySelector('.reading-bar .now').textContent])); return s; }; speechSynthesis.speak = () => { window.wrong = true; }; }); await click(t, 0); const t0 = Date.now(); await t.menu('read'); await until(() => p.evaluate(() => heard.length > 0), 'first words'); console.log(`  first words after ${Date.now() - t0} ms`); await until(async () => !(await p.isVisible('.reading-bar')), 'read to the end', 40000); const heard = await p.evaluate(() => heard); eq(heard.length, 6); assert(heard.every(h => h[0] > .25 && h[0] < 5 && h[1] > .05), JSON.stringify(heard)); eq(new Set(heard.map(h => h[2])).size, 3); eq(await p.evaluate(() => !!window.wrong), false);
+      // Save as audio, then listen to the file
+      const out = path.join(OUT, 'read.m4a'); rmSync(out, { force: true }); await t.saveTo(out); await t.menu('export-audio'); await p.click('dialog .primary'); await p.waitForSelector('.toast >> text=Saved read.m4a', { timeout: 40000 }); const sound = await p.evaluate(async b => { const a = await new AudioContext().decodeAudioData(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer), d = a.getChannelData(0); let loud = 0; for (let i = 0; i < d.length; i += 97) if (Math.abs(d[i]) > .02) loud++; return [a.duration, loud / (d.length / 97)]; }, readFileSync(out).toString('base64')); const total = heard.reduce((n, h) => n + h[0], 0); console.log(`  ${sound[0].toFixed(1)} s file, ${Math.round(readFileSync(out).length / 1000)} KB`); assert(sound[0] > total && sound[0] < total + 5, `${sound[0]} against ${total}`); assert(sound[1] > .2);
+      // Stopping a recording saves nothing. A damaged model is refused, and the voices can be removed.
+      rmSync(out); await t.menu('export-audio'); await p.click('dialog .primary'); await p.click('.audio-bar >> text=Stop'); await p.waitForSelector('.toast >> text=Nothing was saved', { timeout: 20000 }); eq(existsSync(out), false); await t.saved(); eq(t.errors, []); await t.app.close(); const m = path.join(dir, 'voices', 'model.onnx'), b = readFileSync(m); b[5000] ^= 1; writeFileSync(m, b); t = await launch(dir, undefined, [at]); p = t.p; eq(await p.evaluate(() => window.api.voiceSay('Hi', 'kokoro:af_heart', 1).then(() => 'spoke', e => /damaged/.test(e.message))), true); eq(existsSync(m), false); eq(await p.evaluate(() => window.api.voiceRemove().then(() => window.api.voiceStatus()).then(s => s.ready)), false); eq(existsSync(path.join(dir, 'voices')), false);
+    }
+    await t.app.close(); server.closeAllConnections(); server.close();
+  },
+
+  async table(dir) {
+    const relay = await startRelay(), [a, b, code] = await two(dir, relay), mute = t => t.p.evaluate(() => { window.said = []; speechSynthesis.speak = u => { said.push(u.text); setTimeout(() => u.onend?.(), 40); }; }), now = t => t.p.textContent('.reading-bar .now'), at = t => t.p.evaluate(() => document.querySelector('.reading')?.textContent); await mute(a); await mute(b);
+    // Alone: voices read, and wait for me at my lines
+    await click(a, 0); await a.menu('table'); await a.p.waitForSelector('dialog'); eq(await a.p.locator('dialog select').count(), 2); await a.p.waitForTimeout(150); await a.shot('table'); await a.p.click('dialog .primary'); await until(async () => /Your line, as ANA/.test(await now(a)), 'my line'); eq(await at(a), 'Did you hear that?'); await a.press('Space'); await until(async () => !(await a.p.isVisible('.reading-bar')), 'to the end'); eq(await a.p.evaluate(() => said), ['Interior.', 'Attic.', 'Night.', 'Dust hangs in the light.', 'No.', 'Something moves.']); const lines = await a.lines();
+    // Together: Ben joins, the two apps stay on the same line, and each waits for the other
+    await join(b, code, 'Ben'); await b.p.waitForSelector('.script'); await until(async () => (await link(a)).includes('Connected') && (await link(b)).includes('Connected'), 'both connected'); await a.p.evaluate(() => { said.length = 0; }); await click(a, 0); await a.menu('table'); await a.p.selectOption('[aria-label="Who reads BEN?"]', { label: 'Ben' }); await a.p.click('dialog .primary'); await b.p.waitForSelector('.table-invite >> text=You read BEN'); await b.p.waitForTimeout(150); await b.shot('table-invite'); await b.p.click('.table-invite >> text=Join');
+    await until(async () => /Your line, as ANA/.test(await now(a)) && /Ana reads ANA/.test(await now(b)), 'both wait for Ana'); eq(await at(b), 'Did you hear that?'); eq(await b.p.isVisible('.reading-bar >> text=Next'), false); await a.p.click('.reading-bar >> text=Next'); await until(async () => /Your line, as BEN/.test(await now(b)) && /Ben reads BEN/.test(await now(a)), 'both wait for Ben'); await b.shot('table-mine'); await b.press('Space'); await until(async () => !(await a.p.isVisible('.reading-bar')) && !(await b.p.isVisible('.reading-bar')), 'over for both'); eq(await a.lines(), lines); eq(await b.lines(), lines); assert((await b.p.evaluate(() => said)).includes('Something moves.'));
+    // Ana stops halfway; Ben is told
+    await click(a, 2); await a.menu('table'); await a.p.click('dialog .primary'); await b.p.click('.table-invite >> text=Join'); await until(async () => /Ana reads ANA/.test(await now(b)), 'again'); await a.p.click('.reading-bar >> text=Stop'); await b.p.waitForSelector('.toast >> text=has ended'); eq(await b.p.isVisible('.reading-bar'), false); await finish(relay, a, b);
   },
 
   async cardsboth(dir) {

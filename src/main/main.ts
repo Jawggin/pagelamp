@@ -22,6 +22,7 @@ import { readHex } from '../shared/colors';
 import { type Cut, type Idea, cleanIdeas } from '../shared/drawer';
 import { cleanBook } from '../shared/friends';
 import { Library, writeSafely } from './library';
+import { Voices } from './voices';
 import { Words } from './words';
 
 app.setName(config.name);
@@ -103,7 +104,7 @@ function openWindow() {
   });
   win = w;
   w.setContentProtection(settings.hidden); // before it is first shown
-  if (background) { w.setIgnoreMouseEvents(true); w.setOpacity(0); }
+  if (background) { w.setIgnoreMouseEvents(true); w.setOpacity(0); w.webContents.setAudioMuted(true); }
   w.once('ready-to-show', () => (background ? w.showInactive() : w.show()));
   w.loadURL(ORIGIN + '/index.html');
   // Nothing closes until the last words are on disk.
@@ -174,7 +175,22 @@ handle('convertPicture', async (f: string) => {
   const i = await nativeImage.createThumbnailFromPath(f, { width: 1600, height: 1600 }).catch(() => null);
   return i && !i.isEmpty() ? new Uint8Array(i.toPNG()) : null;
 });
-const words = new Words(__dirname.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked'));
+const real = __dirname.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked'), words = new Words(real);
+// Tests can point this at a server on this computer, and nowhere else. The files must still be exactly the right ones.
+const voiceFeed = /^--voice-feed=(http:\/\/localhost:\d+)$/.exec(process.argv.find(a => a.startsWith('--voice-feed=')) ?? '')?.[1];
+const voices = new Voices(path.join(app.getPath('userData'), 'voices'), real, voiceFeed);
+handle('voiceStatus', () => voices.status());
+handle('voiceGet', () => voices.get(n => win?.webContents.send('voice-progress', n)));
+handle('voiceStop', () => voices.stop());
+handle('voiceRemove', () => voices.remove());
+handle('voiceSay', (t: string, v: string, s: number) => voices.say(t, v, s));
+app.on('will-quit', () => voices.quit());
+const audioFiles = new Set<string>();
+handle('chooseAudio', async (title: string, kind: string) => {
+  const ext = kind === 'wav' ? 'wav' : 'm4a', r = await dialog.showSaveDialog(win!, { title: 'Save as audio', defaultPath: path.join(app.getPath('documents'), `${fileName(String(title))}.${ext}`), filters: [{ name: 'Audio', extensions: [ext] }] });
+  if (r.canceled || !r.filePath) return null; audioFiles.add(r.filePath); return r.filePath;
+});
+handle('writeAudio', async (f: string, b: Uint8Array) => { if (!audioFiles.delete(f)) throw new Error('Not allowed'); await writeSafely(f, b); });
 handle('checkWords', (t: string[]) => (Array.isArray(t) ? words.check(t) : []));
 handle('setIgnored', (id: string, k: string[]) => library.setIgnored(id, k));
 handle('getCuts', (id: string) => library.cuts(id));
@@ -337,11 +353,11 @@ function buildMenu() {
     { label: 'File', submenu: [
       item('New Script', 'new', 'CmdOrCtrl+N'), item('New from a Story Shape…', 'start'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
       item('Share…', 'share'), item('Join a Script…', 'join'), item('Friends…', 'friends', 'CmdOrCtrl+Shift+F'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
-      item('Title Page…', 'titlepage'), item('Save a Version…', 'version', 'CmdOrCtrl+Shift+S'), item('Versions…', 'versions'), { type: 'separator' }, item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export PDF with a Name on Each Copy…', 'export-copies'), item('Export Board as PDF…', 'export-board'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'), { type: 'separator' }, item('Print…', 'print', 'CmdOrCtrl+P'),
+      item('Title Page…', 'titlepage'), item('Save a Version…', 'version', 'CmdOrCtrl+Shift+S'), item('Versions…', 'versions'), { type: 'separator' }, item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export PDF with a Name on Each Copy…', 'export-copies'), item('Export Board as PDF…', 'export-board'), item('Save as Audio…', 'export-audio'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'), { type: 'separator' }, item('Print…', 'print', 'CmdOrCtrl+P'),
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
-      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Find and Replace…', 'replace', 'CmdOrCtrl+Alt+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character'), item('Save an Idea…', 'idea', 'CmdOrCtrl+Shift+I'), { type: 'separator' }, item('Suggest a Change…', 'suggest', 'CmdOrCtrl+Shift+E'), item('Two People at Once', 'dual', 'CmdOrCtrl+Shift+U'), item('Add Music Cue', 'cue-music'), item('Add Sound Cue', 'cue-sound'), item('Add Lighting Cue', 'cue-lights'), item('Add End of Music', 'cue-out')] },
+      { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Find and Replace…', 'replace', 'CmdOrCtrl+Alt+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Table Read…', 'table', 'CmdOrCtrl+Shift+T'), item('Voices…', 'voices'), item('Rename Character…', 'rename-character'), item('Save an Idea…', 'idea', 'CmdOrCtrl+Shift+I'), { type: 'separator' }, item('Suggest a Change…', 'suggest', 'CmdOrCtrl+Shift+E'), item('Two People at Once', 'dual', 'CmdOrCtrl+Shift+U'), item('Add Music Cue', 'cue-music'), item('Add Sound Cue', 'cue-sound'), item('Add Lighting Cue', 'cue-lights'), item('Add End of Music', 'cue-out')] },
     { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Read Film Scripts', 'scripts'), item('Scene Cards', 'cards', 'CmdOrCtrl+Shift+K'), item('Story Map', 'map', 'CmdOrCtrl+Shift+M'), item('Characters', 'cast', 'CmdOrCtrl+Shift+P'), item('Ideas and Cuts', 'drawer', 'CmdOrCtrl+Shift+J'), item('Review', 'review', 'CmdOrCtrl+Shift+G'), item('Focus Mode', 'focus', 'CmdOrCtrl+Shift+D'), item('Daily Goal…', 'goal'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
       { label: 'Size of Everything', submenu: [{ role: 'zoomIn', label: 'Bigger', accelerator: 'CmdOrCtrl+Alt+=' }, { role: 'zoomOut', label: 'Smaller', accelerator: 'CmdOrCtrl+Alt+-' }, { role: 'resetZoom', label: 'Normal', accelerator: 'CmdOrCtrl+Alt+0' }] }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },

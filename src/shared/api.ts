@@ -52,6 +52,17 @@ export interface Api {
   exportBoard(title: string, state: Uint8Array, id: string): Promise<string | null>;
   /** False if the print window was closed without printing. */
   printScript(script: Script): Promise<boolean>;
+  /** The better voices, an optional download. */
+  voiceStatus(): Promise<{ ready: boolean; getting: boolean; bytes: number }>;
+  /** False if it was stopped. */
+  voiceGet(): Promise<boolean>;
+  voiceStop(): Promise<void>;
+  voiceRemove(): Promise<void>;
+  onVoiceProgress(f: (percent: number) => void): void;
+  voiceSay(text: string, voice: string, speed: number): Promise<Int16Array>;
+  /** Asks where the audio should go. Only that file can then be written. */
+  chooseAudio(title: string, kind: 'm4a' | 'wav'): Promise<string | null>;
+  writeAudio(path: string, bytes: Uint8Array): Promise<void>;
   setVoices(id: string, voices: Record<string, string>): Promise<void>;
   setPlace(id: string, p: Place): Promise<void>;
   /** What the grammar checker thinks of each line. It runs on this computer. */

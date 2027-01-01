@@ -191,7 +191,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     const p = cmd.posOf(view.state.doc, i) + 1; view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p + Math.min(was.offset, view.state.doc.child(i).content.size))));
   };
   doc.on('beforeTransaction', holdCaret); doc.on('afterTransaction', placeCaret);
-  const voice = reader(view, doc, scroller, { ...(opened.info.voices ?? {}) }, v => attempt(() => api.setVoices(id, v)));
+  const voice = reader(view, doc, scroller, { ...(opened.info.voices ?? {}) }, v => attempt(() => api.setVoices(id, v)), awareness, me);
 
   // ---------- toolbar ----------
   const elButtons = ELEMENTS.map((e, i) => btn(NAMES[e][0], `${NAMES[e][1]}  ${key(`Mod+${i + 1}`)}`, () => { cmd.setElement(e)(view.state, view.dispatch, view); view.focus(); }, { class: 'el', 'data-el-button': e, 'data-lesson': LESSON[e] }));
@@ -390,7 +390,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     const l = pagesKey.getState(view.state)!.layout, all = listPeople(doc), page = (line: number) => l.pages.findIndex(p => p.lines.some(x => x.block === line)) + 1;
     return exportAs('pdf', { label: 'my notes', notes: listNotes(doc).filter(n => !n.done).map(n => ({ page: n.line >= 0 && page(n.line) ? `p. ${page(n.line)}` : '(removed)', quote: n.line >= 0 ? view.state.doc.child(n.line).textContent : n.quote, text: [n.text, ...n.replies.map(r => `${all.find(p => p.id === r.by)?.name ?? 'Someone'} replied: ${r.text}`)].join('\n'), by: all.find(p => p.id === n.by)?.name ?? 'Someone' })) });
   }
-  const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'PDF for actors…', hint: 'scene numbers, marked lines', do: forActors }, { label: 'PDF for a contest', hint: 'title only, no names', do: forContest }, { label: 'PDF for me', hint: 'with open notes at the end', do: forMe }, { label: 'PDF with a name on each copy…', hint: 'to trace who shared it', do: forReaders }, ...(practice ? [] : [{ label: 'Board as PDF', hint: 'pictures and notes', do: exportBoard }]), null, { label: 'Print…', hint: key('Mod+P'), do: print }, null, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
+  const exportItems = () => [{ label: 'PDF', hint: 'to print or send', do: () => exportAs('pdf') }, { label: 'PDF for actors…', hint: 'scene numbers, marked lines', do: forActors }, { label: 'PDF for a contest', hint: 'title only, no names', do: forContest }, { label: 'PDF for me', hint: 'with open notes at the end', do: forMe }, { label: 'PDF with a name on each copy…', hint: 'to trace who shared it', do: forReaders }, ...(practice ? [] : [{ label: 'Board as PDF', hint: 'pictures and notes', do: exportBoard }]), null, { label: 'Audio…', hint: 'to listen on the way', do: () => { voice.saveAudio(); } }, { label: 'Print…', hint: key('Mod+P'), do: print }, null, { label: 'Final Draft (.fdx)', do: () => exportAs('fdx') }, { label: 'Fountain (.fountain)', do: () => exportAs('fountain') }];
   const theme = (t: Settings['theme'], label: string) => ({ label, checked: settings.theme === t, do: async () => { Object.assign(settings, await api.setSettings({ theme: t })); view.focus(); } });
   const toggleSide = () => { glide(mount.parentElement, () => { root.firstElementChild!.classList.toggle('no-side'); }); view.focus(); };
 
@@ -400,7 +400,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
       btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); showCast(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); showCast(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); showCast(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); showCast(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on && !cards.mapOn, do: () => { cards?.setMap(false); showCards(true); } }, { label: 'Story map', checked: !!cards?.on && cards.mapOn, do: () => { cards?.setMap(true); showCards(true); } }, { label: 'Characters', hint: key('Mod+Shift+P'), checked: !!cast?.on, do: () => showCast() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Versions…', do: () => { versionsDialog(versionTools).then(() => view.hasFocus() || view.isDestroyed || cards?.on || view.focus()); } }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
-    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel, refs?.panel, side2?.panel, review?.panel, cards?.el, cast?.el),
+    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.invite, voice.bar, voice.savingBar, findBar, scroller), extras.panel, refs?.panel, side2?.panel, review?.panel, cards?.el, cast?.el),
     leaveFocus, h('footer', {}, count, goalButton, h('span', { class: 'fill' }), status, zoom.controls)));
 
   // ---------- keep the controls and the script telling the same story ----------
@@ -514,6 +514,9 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'cue-lights': cmd.addCue(view, CUES.lights); return true;
         case 'cue-out': cmd.addCue(view, CUES.out); return true;
         case 'read': voice.button.click(); return true;
+        case 'table': voice.tableRead(); return true;
+        case 'voices': voice.choose(); return true;
+        case 'export-audio': voice.saveAudio(); return true;
         case 'export-copies': forReaders(); return true;
         case 'export-board': if (!practice) exportBoard(); return true;
         case 'print': print(); return true;
@@ -523,6 +526,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); },
-    close: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); await side2?.stop(); review?.stop(); document.removeEventListener('keydown', onEsc); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); cards?.stop(); cast?.stop(); doc.getMap(CARDS).unobserve(onCards); doc.getMap(CAST).unobserve(onCast); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); await side2?.stop(); review?.stop(); document.removeEventListener('keydown', onEsc); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.close(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); cards?.stop(); cast?.stop(); doc.getMap(CARDS).unobserve(onCards); doc.getMap(CAST).unobserve(onCast); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

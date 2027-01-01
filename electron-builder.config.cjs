@@ -5,13 +5,13 @@ module.exports = {
   // Everything the app needs is already bundled into dist.
   files: ['dist/**/*', '!dist/**/*.map', 'package.json', '!node_modules/**/*'],
   // The grammar checker runs in a process of its own, which needs real files
-  asarUnpack: ['dist/checker.cjs', 'dist/harper.wasm'],
+  asarUnpack: ['dist/checker.cjs', 'dist/harper.wasm', 'dist/voicework.cjs', 'dist/ort/**', 'dist/voices/**'],
   artifactName: '${productName}-${os}-${arch}.${ext}',
   fileAssociations: [{ ext: fileExtension, name: `${name} script`, role: 'Editor' }],
   // "-" signs the app for this computer's checks without a paid developer account.
-  mac: { category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false, target: [{ target: 'dmg', arch: ['arm64', 'x64'] }] },
+  mac: { files: ['!dist/ort/win32*/**', '!dist/ort/darwin-{arm64,x64}/**', 'dist/ort/darwin-${arch}/**'], category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false, target: [{ target: 'dmg', arch: ['arm64', 'x64'] }] },
   // Signing is only on for `npm run package:signed`, so anyone can still build without our account.
-  win: { target: [{ target: 'nsis', arch: ['x64'] }], ...(process.env.SIGN_WINDOWS && { signExts: ['.dll'], signtoolOptions: { sign: './scripts/sign.cjs', signingHashAlgorithms: ['sha256'] } }) },
+  win: { files: ['!dist/ort/darwin*/**'], target: [{ target: 'nsis', arch: ['x64'] }], ...(process.env.SIGN_WINDOWS && { signExts: ['.dll', '.node'], signtoolOptions: { sign: './scripts/sign.cjs', signingHashAlgorithms: ['sha256'] } }) },
   // A normal setup wizard. Scripts live outside the app's folder, and uninstalling leaves them alone.
   nsis: {
     oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: name,

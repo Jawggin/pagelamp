@@ -1,0 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { EXAMPLES, sample } from '../src/shared/lessons';
+import { inWords, ordinal, sayNumbers, year } from '../src/shared/numbers';
+import { Pronouncer, soundOut } from '../src/shared/pronounce';
+import { textOf } from '../src/shared/script';
+import { NARRATOR, assignVoices } from '../src/shared/speech';
+import { partsOf, readNext, readTable } from '../src/shared/table';
+import { VOICES, VOICE_BYTES, VOICE_FILES, VOICE_HOME, soundIds } from '../src/shared/voices';
+const load = (a: string) => JSON.parse(brotliDecompressSync(readFileSync(`assets/voices/${a}.json.br`)).toString()), US = new Pronouncer(load('us'), 'us'), GB = new Pronouncer(load('gb'), 'gb');
+it.each([['INT 3 rooms', 'INT three rooms'], ['at 10:30', 'at ten thirty'], ['at 7:05', 'at seven oh five'], ['at 9:00', 'at nine o’clock'], ['in 1984', 'in nineteen eighty four'], ['in 2026', 'in twenty twenty six'], ['in 2005', 'in two thousand and five'], ['(30s)', '(thirties)'], ['the 1960s', 'the nineteen sixties'], ['21st', 'twenty first'], ['12th', 'twelfth'], ['$5', 'five dollars'], ['$1', 'one dollar'], ['$2.50', 'two dollars and fifty cents'], ['£3 million', 'three million pounds'], ['50%', 'fifty percent'], ['3.14', 'three point one four'], ['1,250 people', 'one thousand two hundred and fifty people'], ['007', 'zero zero seven'], ['no numbers', 'no numbers']])('says %s', (a, b) => expect(sayNumbers(a)).toBe(b));
+it('counts', () => { expect([inWords(0), inWords(1000000), ordinal(3), ordinal(20), ordinal(101), year(1900), year(1907)]).toEqual(['zero', 'one million', 'third', 'twentieth', 'one hundred and first', 'nineteen hundred', 'nineteen oh seven']); for (let n = 0; n < 1e7; n = n * 3 + 7) expect(inWords(n)).toMatch(/^[a-z ]+$/); });
+describe('pronouncing', () => {
+  it.each([['I read the book.', 'ɹˈid'], ['She has read it.', 'ɹˈɛd'], ['Close the door.', 'klˈOz'], ['It is close.', 'klˈOs'], ['The end.', 'ði ˈɛnd'], ['The door.', 'ðə dˈɔɹ'], ['FBI', 'ˌɛfbˌiˈI'], ["comin'", 'kˈʌmɪn'], ['Dr. Shah', 'dˈɑktəɹ'], ['watches', 'wˈɑʧᵻz'], ['stopped', 'stˈɑpt']])('%s', (t, p) => expect(US.say(t)).toContain(p));
+  it('has two accents', () => { expect(US.say('bath water')).not.toBe(GB.say('bath water')); expect(GB.say('car')).toBe('kˈɑː'); });
+  it('only ever uses sounds the voices know, whatever it is given', () => { const odd = ['Zarnik, Siobhan & Daenerys!', 'naïve café — Ünder “quotes”… (beat)', "rock 'n' roll", '日本 Москва', 'x'.repeat(300), 'xzqvw brrr Shh!', '', '   ', '$ % 12', "'", 'A.I. a/b c_d *e*', ...EXAMPLES.flatMap(e => sample(e.script).map(textOf))]; for (const p of [US, GB]) for (const t of odd) { const s = p.say(t), bare = s.replace(/\s/g, ''); expect([t, soundIds(bare).length]).toEqual([t, Math.min(500, [...bare].length)]); } });
+  it('sounds out any name without falling over', () => { for (const a of ['us', 'gb'] as const) for (const w of ['a', 'zz', 'aeiou', 'kxqj', 'thorne', 'bexley', 'strength', 'queue']) expect(soundOut(w, a).length).toBeGreaterThan(0); expect(soundOut('thorne', 'us')).toBe('θˈɔɹn'); });
+});
+it('knows exactly which files it wants', () => { expect(VOICES.length).toBe(28); expect(new Set(VOICES.map(v => v.uri)).size).toBe(28); expect(VOICE_FILES.every(f => /^[0-9a-f]{64}$/.test(f.sha) && /^[\w.]+$/.test(f.name))).toBe(true); expect(VOICE_BYTES).toBe(92361116 + 28 * 522240); expect(VOICE_HOME).toMatch(/^https:\/\/huggingface\.co\/.*\/resolve\/[0-9a-f]{40}$/); });
+it('hands out the better voices first, and keeps a chosen one', () => { const better = VOICES.map(v => ({ voiceURI: v.uri, name: v.name, lang: v.lang, localService: true, better: true })), sys = [{ voiceURI: 'sys', name: 'Alex', lang: 'en-US', localService: true }], m = assignVoices(['A', 'B', 'C'], [...sys, ...better], 'en-US', { B: 'sys' }); expect(m.get(NARRATOR)!.uri).toBe(VOICES[0].uri); expect(m.get('B')!.uri).toBe('sys'); expect(new Set([...m.values()].map(v => v.uri)).size).toBe(4); });
+it('believes nothing odd about a table read', () => { const t = { id: 'abcd-1234', by: 'x', cast: { ANA: 'p1', BEN: 'p2', C: 'p1', D: 7 }, line: '12:5', n: 3 }; expect(partsOf(readTable(t)!, 'p1')).toEqual(['ANA', 'C']); for (const bad of [null, 1, {}, { ...t, id: '<b>' }, { ...t, line: 'x' }, { ...t, n: -1 }, { ...t, n: '3' }]) expect(readTable(bad)).toBeNull(); expect(readNext({ id: 'a', n: 1.5 })).toBeNull(); expect(({} as any).p).toBeUndefined(); });
