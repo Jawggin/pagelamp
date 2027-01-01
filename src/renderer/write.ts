@@ -41,6 +41,7 @@ import { pagesKey, pagesPlugin } from './pages';
 import { assistKey, assistPlugin, clearFind, find, replaceAll, replaceOne } from './assist';
 import { colorsDialog } from './colors';
 import { glide, scrollGently, slideFrom } from './motion';
+import { runningTime, sayTime } from '../shared/time';
 import { pagesToday, sayPages, wrote } from '../shared/goal';
 import { goalDialog } from './goal';
 import { shortcutsDialog } from './shortcuts';
@@ -291,7 +292,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     return li;
   };
   // ---------- the story as cards ----------
-  const cardsButton = btn(icon('cards'), `Scene cards  ${key('Mod+Shift+K')}`, () => showCards(), { class: 'quiet cards-toggle', 'aria-pressed': 'false' });
+  const cardsButton = btn(icon('cards'), `Scene cards  ${key('Mod+Shift+K')}`, () => { if (!cards?.on) cards?.setMap(false); showCards(); }, { class: 'quiet cards-toggle', 'aria-pressed': 'false' });
   if (!practice) cards = wall(view, doc, id, { plain, move: (n, before) => moveScene(n, before), go: line => { showCards(false); jump(line); } });
   const castButton = btn(icon('people'), `Characters  ${key('Mod+Shift+P')}`, () => showCast(), { class: 'quiet cast-toggle', 'aria-pressed': 'false' });
   if (!practice) cast = castPages(view, doc, id, { go: line => { showCast(false); jump(line); }, rename: n => renameCharacter(n) });
@@ -386,7 +387,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), cardsButton, castButton, btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet side-toggle' }), title, h('span', { class: 'fill' }),
       review?.button, side2?.button, undoB, redoB,
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); showCast(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); showCast(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); showCast(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); showCast(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on, do: () => showCards() }, { label: 'Characters', hint: key('Mod+Shift+P'), checked: !!cast?.on, do: () => showCast() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Versions…', do: () => { versionsDialog(versionTools).then(() => view.hasFocus() || view.isDestroyed || cards?.on || view.focus()); } }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); showCast(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); showCast(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); showCast(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); showCast(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on && !cards.mapOn, do: () => { cards?.setMap(false); showCards(true); } }, { label: 'Story map', checked: !!cards?.on && cards.mapOn, do: () => { cards?.setMap(true); showCards(true); } }, { label: 'Characters', hint: key('Mod+Shift+P'), checked: !!cast?.on, do: () => showCast() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Versions…', do: () => { versionsDialog(versionTools).then(() => view.hasFocus() || view.isDestroyed || cards?.on || view.focus()); } }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel, refs?.panel, side2?.panel, review?.panel, cards?.el, cast?.el),
     leaveFocus, h('footer', {}, count, goalButton, h('span', { class: 'fill' }), status, zoom.controls)));
@@ -435,8 +436,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       }
     }
     if (force || lastDoc !== state.doc) {
-      const l = pagesKey.getState(state)!.layout, t = readTitlePage(doc);
-      count.textContent = `${plural(l.count, 'page')}${t.include ? ' + title page' : ''}${l.minutes ? ` · about ${plural(l.minutes, 'minute')}` : ''}`;
+      const l = pagesKey.getState(state)!.layout, t = readTitlePage(doc), secs = runningTime(all);
+      count.textContent = `${plural(l.count, 'page')}${t.include ? ' + title page' : ''}${secs ? ` · ${sayTime(secs)}` : ''}`; count.title = 'The time is a guess from your dialogue and action, not from the page count.';
       if (!practice) document.title = t.title || api.app.name;
       practice?.(docBlocks(state.doc));
       if (!findBar.hidden && findBox.value) { const f = assistKey.getState(state)!.find; findCount.textContent = f.hits.length ? `${f.at + 1} of ${f.hits.length}` : 'Not found'; }
@@ -466,7 +467,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     board: pane, goal: setGoal, plan: () => { showCards(true); cards?.begin(); }, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
-      if (c === 'cards') { showCards(); return true; }
+      if (c === 'cards') { if (cards?.on && cards.mapOn) cards.setMap(false); else { cards?.setMap(false); showCards(); } return true; }
+      if (c === 'map') { if (cards?.on && cards.mapOn) showCards(false); else { cards?.setMap(true); showCards(true); } return true; }
       if (c === 'cast') { showCast(); return true; }
       if (c === 'review') { review?.toggle(); return true; }
       if (c === 'drawer') { side2?.toggle(); return true; }

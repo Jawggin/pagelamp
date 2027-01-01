@@ -10,6 +10,7 @@ import { FRAGMENT } from '../shared/ydoc';
 import * as cmd from './commands';
 import { appear, slideFrom } from './motion';
 import { pagesKey } from './pages';
+import { drawMap } from './storymap';
 import { api, btn, h, icon, key, mac, menu, toast } from './ui';
 
 export interface WallTools { plain: () => boolean; move: (n: number, before: number) => void; go: (line: number) => void }
@@ -18,10 +19,14 @@ interface Scene { name: string; line: number; text: string; about: string; color
 
 export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
   const grid = h('ol', { class: 'wall-grid', 'aria-label': 'Scene cards' }), add = h('button', { type: 'button', class: 'scene-add', onclick: () => insert(all().length) }, '+ Add a scene');
-  const el = h('div', { class: 'wall', hidden: true }, h('p', { class: 'soft wall-help' }, `Drag a card to move its scene. ${key('Mod+Z')} undoes it. What you write under a heading is only for you and your co-writer, and never in the script.`), grid, add);
+  let mapOn = false; const map = h('div', { class: 'map-box', hidden: true }), seg = (name: string, on: boolean) => h('button', { type: 'button', role: 'tab', class: 'seg', onclick: () => setMap(on) }, name), cardsTab = seg('Cards', false), mapTab = seg('Story map', true);
+  function setMap(on: boolean) { mapOn = on; for (const [t, x] of [[cardsTab, !on], [mapTab, on]] as const) { t.classList.toggle('on', x); t.setAttribute('aria-selected', String(x)); } grid.hidden = add.hidden = help.hidden = on; map.hidden = !on; draw(); }
+  const help = h('p', { class: 'soft wall-help' }, `Drag a card to move its scene. ${key('Mod+Z')} undoes it. What you write under a heading is only for you and your co-writer, and never in the script.`);
+  const el = h('div', { class: 'wall', hidden: true }, h('div', { class: 'segs wall-tabs', role: 'tablist' }, cardsTab, mapTab), help, grid, add, map);
   const cards = new Map<string, Card>(), urls = new Map<string, string>(), loading = new Set<string>(); let timer = 0, gone = false, dragging = -1, settled = false;
   const ready = () => !view.isDestroyed && doc.getXmlFragment(FRAGMENT).length === view.state.doc.childCount, all = () => scenes(cmd.lines(view.state.doc).map(l => l.el));
 
+  let stale = ''; const docLines = () => cmd.lines(view.state.doc).map((l, i) => ({ ...l, color: view.state.doc.child(i).attrs.color ?? '' }));
   function read(): Scene[] {
     const lines = cmd.lines(view.state.doc), parts = all(), about = aboutScenes(doc), asked = promptsFor(doc), long = sceneLengths(pagesKey.getState(view.state)!.layout, parts.map(p => p[0]));
     return parts.map(([line, n], i) => { const who = charactersIn(lines.slice(line, line + n)); return { name: lineName(doc, line), line, text: lines[line].text, about: about.get(line) ?? '', color: view.state.doc.child(line).attrs.color ?? '', part: asked.get(line)?.part ?? '', ask: asked.get(line)?.ask ?? '', length: lines.slice(line, line + n).every(l => isBlank(l.el, l.text)) ? '' : sayLength(long[i]), who: who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : ''), pic: sceneItems(doc, line)[0]?.pic }; });
@@ -32,6 +37,7 @@ export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
   }
   function draw() {
     if (el.hidden || gone || !ready()) return;
+    if (mapOn) { const look = JSON.stringify(docLines()); if (stale !== look) { stale = look; map.replaceChildren(drawMap(docLines(), o.go)); } return; }
     const now = read(), was = new Map([...cards].map(([k, c]) => [k, [c.el.offsetLeft, c.el.offsetTop, c.head.value, c.el] as const])), held = document.activeElement, spare = new Map<string, readonly [number, number, string, HTMLElement]>();
     for (const [k, c] of cards) if (!now.some(s => s.name === k)) { spare.set(upper(c.head.value.trim()), was.get(k)!); c.el.remove(); cards.delete(k); }
     now.forEach((s, n) => {
@@ -84,8 +90,11 @@ export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
       { label: 'Move earlier', hint: mac ? '⌥←' : 'Alt+←', do: () => { if (n) { o.move(n, n - 1); draw(); } } }, { label: 'Move later', hint: mac ? '⌥→' : 'Alt+→', do: () => { if (n + 1 < cards.size) { o.move(n, n + 2); draw(); } } }, null,
       { label: 'Delete scene', danger: true, do: () => { const s = all()[n]; if (!s) return; cmd.step(view.state); cmd.deleteLines(view, s[0], s[1]); cmd.step(view.state); draw(); toast(`Scene ${n + 1} is gone, with everything in it. ${key('Mod+Z')} brings it back.`); } }]);
   }
+  setMap(false);
   return {
     el, refresh, get on() { return !el.hidden; },
+    /** Switch between the cards and the map. */
+    setMap, get mapOn() { return mapOn; },
     show(on: boolean, line = 0) {
       if (!on) (document.activeElement instanceof HTMLElement && el.contains(document.activeElement)) && document.activeElement.blur();
       el.hidden = !on; if (!on) return; settled = false; draw(); const n = Math.max(0, all().findLastIndex(s => s[0] <= line)), c = grid.children[n] as HTMLElement | undefined; c?.scrollIntoView({ block: 'nearest' }); c?.focus({ preventScroll: true });
