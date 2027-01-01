@@ -9,6 +9,7 @@ import { layout } from '../shared/layout';
 import { followMoves } from '../shared/moves';
 import { copyBoard, isPictureName, pictureSize, picturesIn } from '../shared/board';
 import { MAX_NAME, MAX_VERSIONS, type Version } from '../shared/versions';
+import { type Cut, cleanCuts } from '../shared/drawer';
 import { copyCast } from '../shared/cast';
 import { copyCards, setPrompts } from '../shared/cards';
 import * as ydoc from '../shared/ydoc';
@@ -166,6 +167,9 @@ export class Library {
     const names = await fs.readdir(path.join(this.dir(id), 'backups')).catch(() => [] as string[]);
     return names.filter(n => n.endsWith('.bin')).map(n => n.slice(0, -4)).filter(n => DATE.test(n)).sort().reverse();
   }
+  // ---------- the cut pile ----------
+  async cuts(id: string): Promise<Cut[]> { try { return cleanCuts(JSON.parse(await fs.readFile(path.join(this.dir(id), 'cuts.json'), 'utf8'))); } catch { return []; } }
+  async setCuts(id: string, c: Cut[]) { return this.inOrder(id, async () => { await this.info(id); await writeSafely(path.join(this.dir(id), 'cuts.json'), JSON.stringify(cleanCuts(c))); }); }
   // ---------- named versions ----------
   versionFile(id: string, v: string) { if (!ID.test(v)) throw new Error('Bad version'); return path.join(this.dir(id), 'versions', v + '.bin'); }
   private versionList(id: string) { return path.join(this.dir(id), 'versions', 'list.json'); }

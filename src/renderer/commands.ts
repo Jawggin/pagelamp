@@ -183,6 +183,7 @@ export function insertLines(state: EditorState, nodes: Node[]): Transaction {
 }
 export const wholeLines = (s: Slice) => { const out: Node[] = []; (s.content as Fragment).forEach(n => n.type.name === 'line' && out.push(n)); return out; };
 
+export const caretAt = (doc: Node, pos: number) => TextSelection.create(doc, pos);
 // ---------- used by the toolbar ----------
 /** An empty scene heading, as line number `at`. An empty last line makes way for it. */
 export function insertScene(view: EditorView, at: number) {

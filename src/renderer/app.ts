@@ -8,6 +8,7 @@ import type { Opened } from '../shared/api';
 import type { Script } from '../shared/script';
 import { learnView } from './learn';
 import { readView } from './read';
+import { ideaDialog } from './drawer';
 import { starterDialog } from './starters';
 import { shortcutsDialog } from './shortcuts';
 import { goalDialog } from './goal';
@@ -88,6 +89,7 @@ api.onMenu(c => {
   if (c === 'board') { if (!document.querySelector('dialog[open]')) show(side === 'Board' ? 'Script' : 'Board'); return; }
   if (c === 'shortcuts') { if (!document.querySelector('dialog[open]')) shortcutsDialog(); return; }
   if (c === 'goal') { if (!document.querySelector('dialog[open]')) goalDialog().then(s => { if (s) writer?.goal?.(s); }); return; }
+  if (c === 'idea') { if (!document.querySelector('dialog[open]')) { const back = document.activeElement as HTMLElement | null; ideaDialog().then(() => back?.focus({ preventScroll: true })); } return; }
   if (c === 'start') { if (!document.querySelector('dialog[open]')) start(); return; }
   if (c === 'scripts') { if (!document.querySelector('dialog[open]')) show(side === 'Read' ? 'Script' : 'Read'); return; }
   if (side === 'Read') { if (/^(zoom|undo|redo|focus|find|replace)/.test(c)) { if (c === 'undo' || c === 'redo') document.execCommand(c); return; } show('Script'); }
