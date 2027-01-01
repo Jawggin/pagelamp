@@ -2,10 +2,10 @@
 import type { EditorView } from 'prosemirror-view';
 import type * as Y from 'yjs';
 import { lineName, pictureSize, sceneItems } from '../shared/board';
-import { MAX_ABOUT, aboutScenes, sayLength, sceneLengths, setAbout } from '../shared/cards';
+import { MAX_ABOUT, aboutScenes, promptsFor, sayLength, sceneLengths, setAbout } from '../shared/cards';
 import { scenes } from '../shared/moves';
 import { SCENE_COLORS } from '../shared/scenecolors';
-import { charactersIn, tidyHeading, upper } from '../shared/script';
+import { charactersIn, isBlank, tidyHeading, upper } from '../shared/script';
 import { FRAGMENT } from '../shared/ydoc';
 import * as cmd from './commands';
 import { appear, slideFrom } from './motion';
@@ -14,7 +14,7 @@ import { api, btn, h, icon, key, mac, menu, toast } from './ui';
 
 export interface WallTools { plain: () => boolean; move: (n: number, before: number) => void; go: (line: number) => void }
 interface Card { el: HTMLElement; n: number; line: number; set: (s: Scene, n: number) => void; head: HTMLInputElement; about: HTMLTextAreaElement }
-interface Scene { name: string; line: number; text: string; about: string; color: string; length: string; who: string; pic?: string }
+interface Scene { name: string; line: number; text: string; about: string; color: string; part: string; ask: string; length: string; who: string; pic?: string }
 
 export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
   const grid = h('ol', { class: 'wall-grid', 'aria-label': 'Scene cards' }), add = h('button', { type: 'button', class: 'scene-add', onclick: () => insert(all().length) }, '+ Add a scene');
@@ -23,8 +23,8 @@ export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
   const ready = () => !view.isDestroyed && doc.getXmlFragment(FRAGMENT).length === view.state.doc.childCount, all = () => scenes(cmd.lines(view.state.doc).map(l => l.el));
 
   function read(): Scene[] {
-    const lines = cmd.lines(view.state.doc), parts = all(), about = aboutScenes(doc), long = sceneLengths(pagesKey.getState(view.state)!.layout, parts.map(p => p[0]));
-    return parts.map(([line, n], i) => { const who = charactersIn(lines.slice(line, line + n)); return { name: lineName(doc, line), line, text: lines[line].text, about: about.get(line) ?? '', color: view.state.doc.child(line).attrs.color ?? '', length: sayLength(long[i]), who: who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : ''), pic: sceneItems(doc, line)[0]?.pic }; });
+    const lines = cmd.lines(view.state.doc), parts = all(), about = aboutScenes(doc), asked = promptsFor(doc), long = sceneLengths(pagesKey.getState(view.state)!.layout, parts.map(p => p[0]));
+    return parts.map(([line, n], i) => { const who = charactersIn(lines.slice(line, line + n)); return { name: lineName(doc, line), line, text: lines[line].text, about: about.get(line) ?? '', color: view.state.doc.child(line).attrs.color ?? '', part: asked.get(line)?.part ?? '', ask: asked.get(line)?.ask ?? '', length: lines.slice(line, line + n).every(l => isBlank(l.el, l.text)) ? '' : sayLength(long[i]), who: who.slice(0, 3).join(', ') + (who.length > 3 ? ` +${who.length - 3}` : ''), pic: sceneItems(doc, line)[0]?.pic }; });
   }
   async function load(pic: string) {
     if (loading.has(pic)) return; loading.add(pic); const b = await api.picture(id, pic).catch(() => null); loading.delete(pic); if (gone || !b || !pictureSize(b)) return;
@@ -46,7 +46,7 @@ export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
 
   function make(): Card {
     let me: Scene, saving = 0;
-    const no = h('span', { class: 'card-no' }), dot = h('button', { type: 'button', class: 'card-dot', 'aria-label': 'Color', title: 'Color', onclick: () => colors(dot, card.line) }), size = h('span', { class: 'soft' }), who = h('span', { class: 'card-who soft' }), pic = h('img', { class: 'card-pic', alt: '', draggable: 'false', hidden: true });
+    const no = h('span', { class: 'card-no' }), part = h('span', { class: 'card-part' }), dot = h('button', { type: 'button', class: 'card-dot', 'aria-label': 'Color', title: 'Color', onclick: () => colors(dot, card.line) }), size = h('span', { class: 'soft' }), who = h('span', { class: 'card-who soft' }), pic = h('img', { class: 'card-pic', alt: '', draggable: 'false', hidden: true });
     const head = h('input', { type: 'text', class: 'card-head', placeholder: 'int. where night', 'aria-label': 'Scene heading', spellcheck: 'false', maxlength: 200, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); about.focus(); } if (e.key === 'Escape') { head.value = me.text; el2.focus(); } }, onblur: () => rename() });
     const about = h('textarea', { class: 'card-about', rows: 3, maxlength: MAX_ABOUT, placeholder: 'What happens here?', 'aria-label': 'What happens in this scene', oninput: () => { clearTimeout(saving); saving = window.setTimeout(keep, 350); }, onblur: () => keep(), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); el2.focus(); } } });
     const keep = () => { clearTimeout(saving); if (gone || !ready() || !el2.isConnected) return; if (about.value !== me.about) { setAbout(doc, card.line, about.value); me = { ...me, about: about.value }; } };
@@ -58,12 +58,12 @@ export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
       ondragover: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); clear(); el2.classList.add(after(e) ? 'drop-after' : 'drop-before'); }, ondrop: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); const from = dragging, to = card.n + (after(e) ? 1 : 0); dragging = -1; clear(); o.move(from, to); draw(); },
       ondblclick: (e: MouseEvent) => { if (!(e.target as Element).closest('input, textarea, button')) o.go(card.line); },
       onkeydown: (e: KeyboardEvent) => { if (e.target !== el2) return; if (e.key === 'Enter') { e.preventDefault(); o.go(card.line); return; } const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!by) return; e.preventDefault(); const to = card.n + by; if (to < 0 || to >= cards.size) return; if (e.altKey) { o.move(card.n, by > 0 ? to + 1 : to); draw(); } (grid.children[to] as HTMLElement).focus(); } },
-      pic, h('div', { class: 'card-top' }, no, head, dot), about, h('div', { class: 'card-foot' }, size, who, h('span', { class: 'fill' }), btn('Open', 'Go to this scene on the page', () => o.go(card.line), { class: 'quiet' }), btn(icon('more'), 'More for this scene', e => more(e.currentTarget as HTMLElement, card.n), { class: 'quiet' })));
+      pic, part, h('div', { class: 'card-top' }, no, head, dot), about, h('div', { class: 'card-foot' }, size, who, h('span', { class: 'fill' }), btn('Open', 'Go to this scene on the page', () => o.go(card.line), { class: 'quiet' }), btn(icon('more'), 'More for this scene', e => more(e.currentTarget as HTMLElement, card.n), { class: 'quiet' })));
     const after = (e: DragEvent) => { const r = el2.getBoundingClientRect(); return e.clientX > r.left + r.width / 2; };
     const card: Card = { el: el2, n: 0, line: 0, head, about, set(s, n) {
       const first = !me; card.n = n; card.line = s.line; if (document.activeElement !== head || first) head.value = upper(s.text); if (document.activeElement !== about || first) about.value = s.about;
       me = { ...s, text: document.activeElement === head && !first ? me.text : upper(s.text), about: document.activeElement === about && !first ? me.about : s.about };
-      const put = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; }; put(no, String(n + 1)); put(size, s.length); put(who, s.who); el2.setAttribute('aria-label', `Scene ${n + 1}, ${upper(s.text) || 'New scene'}`);
+      const put = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; }; put(no, String(n + 1)); put(size, s.length); put(part, s.part); part.hidden = !s.part; about.placeholder = s.ask || 'What happens here?'; about.title = s.about && s.ask ? s.ask : ''; put(who, s.who); el2.setAttribute('aria-label', `Scene ${n + 1}, ${upper(s.text) || s.part || 'New scene'}`);
       if (s.color) { el2.dataset.color = dot.dataset.color = s.color; } else { delete el2.dataset.color; delete dot.dataset.color; }
       const url = s.pic && urls.get(s.pic); pic.hidden = !url; if (url && pic.src !== url) pic.src = url; else if (s.pic && !url) load(s.pic);
     } };
@@ -90,6 +90,8 @@ export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
       if (!on) (document.activeElement instanceof HTMLElement && el.contains(document.activeElement)) && document.activeElement.blur();
       el.hidden = !on; if (!on) return; settled = false; draw(); const n = Math.max(0, all().findLastIndex(s => s[0] <= line)), c = grid.children[n] as HTMLElement | undefined; c?.scrollIntoView({ block: 'nearest' }); c?.focus({ preventScroll: true });
     },
+    /** Ready to answer the first question. */
+    begin() { [...cards.values()].find(c => c.n === 0)?.about.focus(); },
     stop() { if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); gone = true; clearTimeout(timer); urls.forEach(u => URL.revokeObjectURL(u)); },
   };
 }

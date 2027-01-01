@@ -21,7 +21,7 @@ import { Link } from './link';
 import { BOARD, keepTags, lineFinder, lineName, picturesByLine, picturesIn } from '../shared/board';
 import { pictureMark, scenePics } from './scenepics';
 import { sceneRefs } from './refs';
-import { CARDS, CARD_EDIT, keepCards } from '../shared/cards';
+import { CARDS, CARD_EDIT, keepCards, promptsFor } from '../shared/cards';
 import { wall } from './wall';
 import { type Board, board } from './board';
 import { newCode } from '../shared/code';
@@ -51,7 +51,7 @@ const NAMES: Record<El, [string, string]> = {
 };
 const LESSON: Record<El, string> = { scene: 'new-scene', action: 'action-lines', character: 'names-and-dialogue', dialogue: 'names-and-dialogue', paren: 'parentheticals', transition: 'transitions' };
 let reached = ''; // the day the goal was met, so it is said once
-export interface Writer { id: string; goal?: (s: Settings) => void; board?: Board; offer?: () => Promise<{ code: string; title: string } | null>; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
+export interface Writer { id: string; goal?: (s: Settings) => void; /** Opens on the cards, for a script made from a story shape. */ plan?: () => void; board?: Board; offer?: () => Promise<{ code: string; title: string } | null>; focus(): void; quiet(): void; merge(state: Uint8Array): void; menu(c: string): boolean; flush(): Promise<void>; close(): Promise<void> }
 
 export function write(root: HTMLElement, opened: Opened, settings: Settings, goHome: () => void, session?: Session, practice?: (b: Block[]) => void): Writer {
   const { id } = opened.info, doc = session?.doc ?? new Y.Doc(), awareness = session?.awareness ?? new Awareness(doc);
@@ -271,14 +271,14 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   let dragging = -1;
   const dropAt = (li: HTMLElement, e: DragEvent) => { const r = li.getBoundingClientRect(); return [...sceneList.children].indexOf(li) + (e.clientY > r.top + r.height / 2 ? 1 : 0); };
   const clearDrop = () => sceneList.querySelectorAll('.drop-above,.drop-below').forEach(x => x.classList.remove('drop-above', 'drop-below'));
-  const sceneItem = (s: { i: number; text: string }, n: number, on: boolean, color: string, pictures: number) => {
+  const sceneItem = (s: { i: number; text: string }, n: number, on: boolean, color: string, pictures: number, part: string) => {
     const li: HTMLLIElement = h('li', { draggable: 'true',
       ondragstart: (e: DragEvent) => { dragging = n; li.classList.add('dragging'); e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/x-scene', String(n)); },
       ondragend: () => { dragging = -1; clearDrop(); refresh(true); },
       ondragover: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); clearDrop(); const at = dropAt(li, e); li.classList.add(at > n ? 'drop-below' : 'drop-above'); },
       ondrop: (e: DragEvent) => { if (dragging < 0) return; e.preventDefault(); const from = dragging, at = dropAt(li, e); dragging = -1; clearDrop(); moveScene(from, at); view.focus(); } },
       h('button', { type: 'button', class: on ? 'on' : '', 'aria-current': on ? 'true' : undefined, 'data-tip': `Click to go there, drag to move it  ${mac ? '⌥↑ ⌥↓' : 'Alt+↑ ↓'}`, onclick: () => jump(s.i),
-        onkeydown: (e: KeyboardEvent) => { if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); const to = e.key === 'ArrowUp' ? n - 1 : n + 1; if (to < 0 || to >= sceneList.children.length) return; moveScene(n, to > n ? to + 1 : to); (sceneList.children[to]?.querySelector('button') as HTMLElement | null)?.focus(); } }, color ? h('span', { class: 'scene-dot', 'data-color': color }) : null, upper(s.text.trim()) || 'New scene'), pictures ? pictureMark(pictures, 'scene-pics', () => refs!.toggle(s.i)) : null);
+        onkeydown: (e: KeyboardEvent) => { if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); const to = e.key === 'ArrowUp' ? n - 1 : n + 1; if (to < 0 || to >= sceneList.children.length) return; moveScene(n, to > n ? to + 1 : to); (sceneList.children[to]?.querySelector('button') as HTMLElement | null)?.focus(); } }, color ? h('span', { class: 'scene-dot', 'data-color': color }) : null, upper(s.text.trim()) || part || 'New scene'), pictures ? pictureMark(pictures, 'scene-pics', () => refs!.toggle(s.i)) : null);
     return li;
   };
   // ---------- the story as cards ----------
@@ -404,13 +404,13 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       const heads = all.map((l, i) => ({ ...l, i })).filter(l => l.el === 'scene');
       const here = heads.filter(s => s.i <= c.index).pop()?.i;
       const colors = heads.map(s => String(state.doc.child(s.i).attrs.color ?? ''));
-      const byLine = picturesByLine(doc), counts = heads.map(s => byLine.get(s.i) ?? 0);
-      const k = JSON.stringify([heads, here, colors, counts]);
+      const byLine = picturesByLine(doc), parts = promptsFor(doc), part = heads.map(s => parts.get(s.i)?.part ?? ''), counts = heads.map(s => byLine.get(s.i) ?? 0);
+      const k = JSON.stringify([heads, here, colors, counts, part]);
       if (sceneList.dataset.k !== k && dragging < 0) {
         sceneList.dataset.k = k;
         const kin = () => { const seen = new Map<string, number>(); return [...sceneList.children].map(e => { const t = e.textContent!, n = seen.get(t) ?? 0; seen.set(t, n + 1); return [`${n}:${t}`, e as HTMLElement] as const; }); };
         const was = sceneList.offsetParent ? new Map(kin().map(([k, e]) => [k, e.offsetTop])) : new Map<string, number>();
-        sceneList.replaceChildren(...heads.map((s, n) => sceneItem(s, n, s.i === here, colors[n], counts[n])));
+        sceneList.replaceChildren(...heads.map((s, n) => sceneItem(s, n, s.i === here, colors[n], counts[n], part[n])));
         if (was.size === heads.length) kin().forEach(([k, e]) => { const y = was.get(k); if (y !== undefined) slideFrom(e, 0, y - e.offsetTop); }); // scenes that changed places slide to their new ones
         sceneList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
       }
@@ -444,7 +444,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const commit = () => { if (cards?.on && cards.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); if (!practice) { keepTags(doc); keepCards(doc); } if (document.activeElement === title) title.blur(); };
   return {
     id, offer: practice ? undefined : offer, focus: () => { if (cards?.on) (cards.el.querySelector('.scene-card') as HTMLElement | null)?.focus({ preventScroll: true }); else view.focus(); }, quiet: () => voice.stop(),
-    board: pane, goal: setGoal, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
+    board: pane, goal: setGoal, plan: () => { showCards(true); cards?.begin(); }, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
       if (c === 'cards') { showCards(); return true; }

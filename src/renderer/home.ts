@@ -3,12 +3,12 @@ import { ago, api, ask, askText, attempt, btn, h, icon, menu, plural, toast } fr
 
 let showTrash = false, looking = '';
 const SORTS: Record<Sort, [string, (a: ScriptInfo, b: ScriptInfo) => number]> = { edited: ['Last edited', (a, b) => b.updated - a.updated], new: ['Newest', (a, b) => b.created - a.created], title: ['Title', (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })], long: ['Longest', (a, b) => b.pages - a.pages] };
-export async function home(root: HTMLElement, open: (id: string) => void, create: () => void, join: (code?: string) => void, receive: () => void) {
+export async function home(root: HTMLElement, open: (id: string) => void, create: () => void, join: (code?: string) => void, receive: () => void, start: () => void) {
   document.title = api.app.name;
   const all = (await attempt(() => api.list())) ?? [];
   const live = all.filter(s => !s.trashedAt), trash = all.filter(s => s.trashedAt);
   if (!trash.length) showTrash = false;
-  const again = () => home(root, open, create, join, receive), joins = (await attempt(() => api.joins())) ?? [];
+  const again = () => home(root, open, create, join, receive, start), joins = (await attempt(() => api.joins())) ?? [];
   const run = (f: () => Promise<unknown>) => attempt(f).then(again);
   const card = (s: ScriptInfo) => {
     const actions = (e: MouseEvent) => menu(e.currentTarget as HTMLElement, showTrash ? [
@@ -34,9 +34,9 @@ export async function home(root: HTMLElement, open: (id: string) => void, create
   root.replaceChildren(h('div', { class: 'home' }, h('div', { class: 'drag' }),
     h('main', {},
       h('header', {}, h('h1', {}, showTrash ? 'Trash' : 'My scripts'),
-        showTrash ? btn('Back to my scripts', '', () => { showTrash = false; again(); }) : [btn('Import', 'Open a Final Draft, Fountain or co-writer’s script file', receive), btn('Join a script', 'Use a code from your co-writer', () => join()), h('button', { type: 'button', class: 'primary', autofocus: true, onclick: create }, 'New script')]),
+        showTrash ? btn('Back to my scripts', '', () => { showTrash = false; again(); }) : [btn('Import', 'Open a Final Draft, Fountain or co-writer’s script file', receive), btn('Join a script', 'Use a code from your co-writer', () => join()), btn('Story shapes', 'Start with a few cards and a question on each', start), h('button', { type: 'button', class: 'primary', autofocus: true, onclick: create }, 'New script')]),
       !showTrash && joins.map(c => h('div', { class: 'card joining' }, h('button', { type: 'button', class: 'card-open', onclick: () => join(c) }, h('span', { class: 'card-title' }, 'A script you are joining'), h('span', { class: 'card-info' }, 'Open this when your co-writer is online')))),
-      tidy && h('div', { class: 'home-tools' }, box, order), shown.length ? [list, none] : h('div', { class: 'none' }, h('p', {}, 'Nothing here yet.'), h('button', { type: 'button', class: 'primary big', onclick: create }, 'Write your first script')),
+      tidy && h('div', { class: 'home-tools' }, box, order), shown.length ? [list, none] : h('div', { class: 'none' }, h('p', {}, 'Nothing here yet.'), h('button', { type: 'button', class: 'primary big', onclick: create }, 'Write your first script'), h('p', {}, h('button', { type: 'button', class: 'linkish', onclick: start }, 'Or start from a story shape'))),
       !showTrash && trash.length > 0 && h('button', { type: 'button', class: 'quiet trash-link', onclick: () => { showTrash = true; again(); } }, `Trash (${trash.length})`))));
 }
 export async function importScript(open: (id: string) => void, here?: { id: string; merge(s: Uint8Array): void }, get = api.importFile) {

@@ -8,6 +8,7 @@ import type { Opened } from '../shared/api';
 import type { Script } from '../shared/script';
 import { learnView } from './learn';
 import { readView } from './read';
+import { starterDialog } from './starters';
 import { shortcutsDialog } from './shortcuts';
 import { goalDialog } from './goal';
 import { colorsDialog, paint } from './colors';
@@ -56,13 +57,14 @@ async function go(next: () => Promise<void>) {
   finally { moving = false; }
 }
 const receive = () => importScript(open, writer ?? undefined);
-const drawHome = () => home(root, open, () => create(), join, receive);
+const drawHome = () => home(root, open, () => create(), join, receive, start);
 const showHome = () => go(drawHome);
-const showScript = async (get: () => Promise<Opened>) => {
+const showScript = async (get: () => Promise<Opened>, plan = false) => {
   const o = await attempt(get);
-  if (o) setWriter(write(root, o, await api.getSettings(), showHome)); else await drawHome();
+  if (o) { setWriter(write(root, o, await api.getSettings(), showHome)); if (plan) writer!.plan?.(); } else await drawHome();
 };
 const open = (id: string) => void go(() => showScript(() => api.open(id)));
+const start = async () => { const s = await starterDialog(); if (s) { await show('Script'); go(() => showScript(() => api.create(s), true)); } };
 const create = (s?: Script) => void go(() => showScript(() => api.create(s)));
 
 async function join(code?: string) {
@@ -85,6 +87,7 @@ api.onMenu(c => {
   if (c === 'board') { if (!document.querySelector('dialog[open]')) show(side === 'Board' ? 'Script' : 'Board'); return; }
   if (c === 'shortcuts') { if (!document.querySelector('dialog[open]')) shortcutsDialog(); return; }
   if (c === 'goal') { if (!document.querySelector('dialog[open]')) goalDialog().then(s => { if (s) writer?.goal?.(s); }); return; }
+  if (c === 'start') { if (!document.querySelector('dialog[open]')) start(); return; }
   if (c === 'scripts') { if (!document.querySelector('dialog[open]')) show(side === 'Read' ? 'Script' : 'Read'); return; }
   if (side === 'Read') { if (/^(zoom|undo|redo|focus|find|replace)/.test(c)) { if (c === 'undo' || c === 'redo') document.execCommand(c); return; } show('Script'); }
   if (side === 'Board') { if (writer!.board!.menu(c)) return; show('Script'); }

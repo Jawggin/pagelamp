@@ -287,7 +287,7 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
     { label: 'File', submenu: [
-      item('New Script', 'new', 'CmdOrCtrl+N'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
+      item('New Script', 'new', 'CmdOrCtrl+N'), item('New from a Story Shape…', 'start'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
       item('Share…', 'share'), item('Join a Script…', 'join'), item('Friends…', 'friends', 'CmdOrCtrl+Shift+F'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
       item('Title Page…', 'titlepage'), item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },

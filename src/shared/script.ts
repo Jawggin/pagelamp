@@ -5,7 +5,7 @@ export interface Block { el: El; runs: Run[]; /** A scene's color label. Never e
 export interface TitlePage {
   title: string; author?: string; basedOn?: string; contact?: string; draft?: string; include?: boolean;
 }
-export interface Script { blocks: Block[]; titlePage: TitlePage }
+export interface Script { blocks: Block[]; titlePage: TitlePage; /** Names and questions for the cards of a script made from a story shape, one for each scene. */ cards?: { part: string; ask: string }[] }
 
 export const ELEMENTS: El[] = ['scene', 'action', 'character', 'dialogue', 'paren', 'transition'];
 export const NEXT: Record<El, El> = {
