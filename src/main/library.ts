@@ -8,6 +8,7 @@ import type { Script } from '../shared/script';
 import { layout } from '../shared/layout';
 import { followMoves } from '../shared/moves';
 import { copyBoard, isPictureName, pictureSize, picturesIn } from '../shared/board';
+import { MAX_NAME, MAX_VERSIONS, type Version } from '../shared/versions';
 import { copyCards, setPrompts } from '../shared/cards';
 import * as ydoc from '../shared/ydoc';
 
@@ -147,7 +148,7 @@ export class Library {
   private async tidyPictures(id: string) {
     const have = await this.pictures(id); if (!have.length) return;
     const used = new Set<string>();
-    for (const f of [this.file(id), ...(await this.backups(id)).map(d => path.join(this.dir(id), 'backups', d + '.bin'))]) picturesIn(ydoc.load(new Uint8Array(await fs.readFile(f)))).forEach(n => used.add(n)); // one unreadable copy stops the tidying
+    for (const f of [this.file(id), ...(await this.backups(id)).map(d => path.join(this.dir(id), 'backups', d + '.bin')), ...(await this.versions(id)).map(v => this.versionFile(id, v.id))]) picturesIn(ydoc.load(new Uint8Array(await fs.readFile(f)))).forEach(n => used.add(n)); // one unreadable copy stops the tidying
     for (const n of have) if (!used.has(n) && this.now().getTime() - (await fs.stat(this.pictureFile(id, n))).mtimeMs > 864e5) await fs.rm(this.pictureFile(id, n));
   }
   /** The first save of each day keeps a copy of how the script stood before it. */
@@ -163,6 +164,30 @@ export class Library {
   async backups(id: string): Promise<string[]> {
     const names = await fs.readdir(path.join(this.dir(id), 'backups')).catch(() => [] as string[]);
     return names.filter(n => n.endsWith('.bin')).map(n => n.slice(0, -4)).filter(n => DATE.test(n)).sort().reverse();
+  }
+  // ---------- named versions ----------
+  versionFile(id: string, v: string) { if (!ID.test(v)) throw new Error('Bad version'); return path.join(this.dir(id), 'versions', v + '.bin'); }
+  private versionList(id: string) { return path.join(this.dir(id), 'versions', 'list.json'); }
+  /** Newest first. A file with no entry in the list still shows up, so a version can be lost by nothing short of its own file going. */
+  async versions(id: string): Promise<Version[]> {
+    const files = (await fs.readdir(path.join(this.dir(id), 'versions')).catch(() => [] as string[])).filter(n => n.endsWith('.bin')).map(n => n.slice(0, -4)).filter(n => ID.test(n)); if (!files.length) return [];
+    let list: Version[] = []; try { const l = JSON.parse(await fs.readFile(this.versionList(id), 'utf8')); if (Array.isArray(l)) list = l.filter(v => typeof v?.name === 'string' && Number.isFinite(v.at)); } catch { /* rebuilt below */ }
+    const all = await Promise.all(files.map(async f => list.find(v => v.id === f) ?? { id: f, name: 'Saved version', at: (await fs.stat(this.versionFile(id, f))).mtimeMs, pages: 0 })); return all.sort((a, b) => b.at - a.at);
+  }
+  async saveVersion(id: string, state: Uint8Array, v: { name: string; pages: number }): Promise<Version> {
+    return this.inOrder(id, async () => {
+      const had = await this.versions(id); if (had.length >= MAX_VERSIONS) throw new Error(`A script keeps up to ${MAX_VERSIONS} versions. Delete one you no longer need first.`);
+      if (!ydoc.readBlocks(ydoc.load(state)).length) throw new Error('That could not be saved.');
+      const made: Version = { id: randomUUID(), name: String(v.name).trim().slice(0, MAX_NAME) || 'Saved version', at: this.now().getTime(), pages: Math.max(0, Math.floor(Number(v.pages)) || 0) };
+      await fs.mkdir(path.join(this.dir(id), 'versions'), { recursive: true }); await writeSafely(this.versionFile(id, made.id), state); await writeSafely(this.versionList(id), JSON.stringify([made, ...had], null, 2)); return made;
+    });
+  }
+  async renameVersion(id: string, v: string, name: string) { const n = String(name).trim().slice(0, MAX_NAME); if (!n) return; return this.inOrder(id, async () => { await writeSafely(this.versionList(id), JSON.stringify((await this.versions(id)).map(x => (x.id === v ? { ...x, name: n } : x)), null, 2)); }); }
+  async forgetVersion(id: string, v: string) { return this.inOrder(id, async () => { const left = (await this.versions(id)).filter(x => x.id !== v); await fs.mkdir(path.join(this.dir(id), 'versions'), { recursive: true }); await writeSafely(this.versionList(id), JSON.stringify(left, null, 2)); }); }
+  async olderCopy(id: string, which: string): Promise<Uint8Array> { return new Uint8Array(await fs.readFile(DATE.test(which) ? path.join(this.dir(id), 'backups', which + '.bin') : this.versionFile(id, which))); }
+  async openOlder(id: string, which: string) {
+    if (DATE.test(which)) return this.openBackup(id, which); const v = (await this.versions(id)).find(x => x.id === which), doc = ydoc.load(await this.olderCopy(id, which)), s = ydoc.readScript(doc);
+    s.titlePage.title = `${s.titlePage.title || 'Untitled script'} (${v?.name ?? 'version'})`.slice(0, 200); return this.add(s, { id, doc });
   }
   async openBackup(id: string, date: string) {
     if (!DATE.test(date)) throw new Error('Bad date');

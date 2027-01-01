@@ -5,7 +5,7 @@ A simple desktop screenwriting app.
     npm install
     npm start          run the app
     npm test           pagination, import/export and storage tests
-    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting, learn, hints, friends, colors, moving, reading, presets, zoom, board, boards, tags, refs, palette, cues, motion, comfort, films, cards, cardsboth, starters, hidden)
+    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting, learn, hints, friends, colors, moving, reading, presets, zoom, board, boards, tags, refs, palette, cues, motion, comfort, films, cards, cardsboth, starters, versions, hidden)
     npm run e2e -- public   two copies over the real public relays (needs the internet)
 
     npm run package    build the Mac and Windows installers into release/ (unsigned)
@@ -21,6 +21,7 @@ How to open the installers on another computer: [INSTALL.md](INSTALL.md).
 - **Friends:** each pair shares one private code, which is their meeting place and key. The rules are in `src/shared/friends.ts`, the live part in `src/renderer/friends.ts`.
 - **Board:** where things are is in the script's document (`src/shared/board.ts`). Pictures are files beside it, named after their contents, and `src/shared/pictures.ts` passes them between co-writers.
 - **Scene cards:** `src/renderer/wall.ts` shows the scenes as cards. What is written on them lives beside the script (`src/shared/cards.ts`), never in it.
+- **Versions:** named drafts are whole copies in the script's folder. `src/shared/compare.ts` finds the differences and `src/shared/versions.ts` goes back, leaving unchanged lines in place so notes and tags stay put.
 - **Moving scenes:** Yjs has no real move, so `src/shared/moves.ts` records each one and carries over words a partner wrote in the old place.
 - **Test the packaged app:** `APP=/path/to/Pagelamp.app/Contents/MacOS/Pagelamp node tests/e2e.mjs lifecycle`
 - **Updates:** the installed app asks GitHub for the newest release when it opens and shows an Update button if there is one. `src/main/updater.ts` only accepts files from this repository whose SHA-256 matches. Publish `Pagelamp-Setup.exe` and `Pagelamp-mac-arm64.dmg` in a normal (not pre-) release tagged `v` plus the version. `tests/selfupdate.mjs` runs a real update on a Mac.

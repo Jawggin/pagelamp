@@ -23,6 +23,8 @@ import { pictureMark, scenePics } from './scenepics';
 import { sceneRefs } from './refs';
 import { CARDS, CARD_EDIT, keepCards, promptsFor } from '../shared/cards';
 import { wall } from './wall';
+import { RESTORE } from '../shared/versions';
+import { type VersionTools, saveVersion, versionsDialog } from './versions';
 import { type Board, board } from './board';
 import { newCode } from '../shared/code';
 import { shareDialog, status as linkStatus } from './share';
@@ -143,7 +145,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const pane = practice ? undefined : board(doc, id); if (!practice) { refs = sceneRefs(doc, id, { paper: () => mount.parentElement, opened: () => extras!.panel.hidden || extras!.toggle(false), back: () => view.focus() }); pics = scenePics(view, doc, mount, line => refs!.toggle(line)); extras.whenOpened(() => refs!.close()); }
   const shelf = { missing: async () => { const want = picturesIn(doc); if (!want.length) return []; const have = new Set(await api.pictures(id)); return want.filter(n => !have.has(n)); }, find: async (n: string) => (picturesIn(doc).includes(n) ? api.picture(id, n) : null), keep: async (n: string, b: Uint8Array) => { await api.keepPicture(id, n, b); pane?.arrived(); refs?.refresh(); } };
   const onCards = () => cards?.refresh(); doc.getMap(CARDS).observe(onCards);
-  const undoer = yUndoPluginKey.getState(view.state)!.undoManager; undoer.addToScope(doc.getMap(CARDS)); undoer.addTrackedOrigin(CARD_EDIT); // what is written on a card undoes with everything else
+  const undoer = yUndoPluginKey.getState(view.state)!.undoManager; undoer.addToScope(doc.getMap(CARDS)); undoer.addTrackedOrigin(CARD_EDIT); undoer.addTrackedOrigin(RESTORE); // what is written on a card undoes with everything else
   const onBoard = () => { cards?.refresh(); link?.look(); pics?.refresh(); refs?.refresh(); refresh(true); };
   doc.getMap(BOARD).observeDeep(onBoard);
   const connect = () => { if (!code) return; link ??= new Link(doc, awareness, code); link.shelf = shelf; link.look(); link.onChange = showLink; appear(); showLink(); };
@@ -289,6 +291,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     root.firstElementChild!.classList.toggle('walled', on); cardsButton.classList.toggle('on', on); cardsButton.setAttribute('aria-pressed', String(on)); cards.show(on, cmd.current(view.state).index);
     if (!on) { view.focus(); extras?.refresh(); hints?.refresh(); pics?.refresh(); view.dispatch(view.state.tr.scrollIntoView()); }
   }
+  const versionTools: VersionTools = { id, doc, state: () => encode(doc), pages: () => pagesKey.getState(view.state)!.layout.count, open: s => nav.open(s), before: () => { commit(); voice.stop(); cmd.step(view.state); }, after: () => { cmd.step(view.state); refresh(true); pics?.refresh(); hints?.refresh(); cards?.refresh(); } };
   const count = h('span', { class: 'count' });
   // ---------- today's pages ----------
   const goalText = h('span', {}), goalBar = h('span', { class: 'goal-bar' }), goalButton = h('button', { type: 'button', class: 'quiet goal', hidden: true, 'data-tip': 'Daily goal', onmousedown: (e: Event) => e.preventDefault(), onclick: () => goalDialog().then(s => { if (s) setGoal(s); view.focus(); }) }, goalBar, goalText);
@@ -368,7 +371,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), cardsButton, btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet side-toggle' }), title, h('span', { class: 'fill' }),
       undoB, redoB,
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on, do: () => showCards() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on, do: () => showCards() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Versions…', do: () => { versionsDialog(versionTools).then(() => view.hasFocus() || view.isDestroyed || cards?.on || view.focus()); } }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel, refs?.panel, cards?.el),
     leaveFocus, h('footer', {}, count, goalButton, h('span', { class: 'fill' }), status, zoom.controls)));
@@ -464,6 +467,8 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
         case 'hints': setHints(!settings.hints); return true;
         case 'share': share(); return true;
         case 'export-merge': sendFile(); return true;
+        case 'version': if (!practice) saveVersion(versionTools).then(() => view.isDestroyed || cards?.on || view.focus()); return true;
+        case 'versions': if (!practice) versionsDialog(versionTools); return true;
         case 'titlepage': titlePage(); return true;
         case 'rename-character': renameCharacter(); return true;
         case 'export-pdf': exportAs('pdf'); return true;

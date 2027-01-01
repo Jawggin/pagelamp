@@ -35,6 +35,11 @@ export function moveLines(d: Y.Doc, from: number, count: number, to: number): Ma
   }, MOVE);
   return ids;
 }
+/** Note that lines went from one place to another, when something other than moveLines moved them. */
+export function recordMoves(d: Y.Doc, pairs: { from: string; to: string; text: string }[], before: Uint8Array) {
+  if (!pairs.length) return; const set = crypto.randomUUID(); known(d).set(set, before);
+  for (const p of pairs) { moves(d).set(p.to, { from: p.from, text: p.text, set }); d.getMap<Y.Map<any>>('notes').forEach(n => { const q = n.get('pin'); if (q && `${q.client}:${q.clock}` === p.from) { n.set('was', q); n.set('pin', toId(p.to)); } }); }
+}
 /** Where a line lives now, following any moves. */
 export function movedTo(d: Y.Doc, id: string): Y.XmlElement | undefined {
   const alive = new Map((root(d).toArray() as Y.XmlElement[]).map(e => [lineId(e), e])), all = [...moves(d).entries()];

@@ -168,6 +168,16 @@ handle('convertPicture', async (f: string) => {
   const i = await nativeImage.createThumbnailFromPath(f, { width: 1600, height: 1600 }).catch(() => null);
   return i && !i.isEmpty() ? new Uint8Array(i.toPNG()) : null;
 });
+handle('versions', (id: string) => library.versions(id));
+handle('saveVersion', (id: string, state: Uint8Array, v: { name: string; pages: number }) => library.saveVersion(id, state, v));
+handle('renameVersion', (id: string, v: string, name: string) => library.renameVersion(id, v, name));
+handle('deleteVersion', async (id: string, v: string) => {
+  const it = (await library.versions(id)).find(x => x.id === v); if (!it) return false;
+  const { response } = await dialog.showMessageBox(win!, { type: 'warning', message: `Delete the version “${it.name}”?`, detail: `It moves to your computer's ${mac ? 'Trash' : 'Recycle Bin'}. Your script stays as it is.`, buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1 });
+  if (response !== 0) return false; await shell.trashItem(library.versionFile(id, v)); await library.forgetVersion(id, v); return true;
+});
+handle('olderCopy', (id: string, which: string) => library.olderCopy(id, which));
+handle('openOlder', (id: string, which: string) => library.openOlder(id, which));
 handle('setPlace', (id: string, p: Place) => library.setPlace(id, p));
 handle('openScriptPage', async (url: string) => { const u = readingPage(url); if (!u) throw new Error('That page cannot be opened from here.'); await shell.openExternal(u); });
 handle('getSettings', () => settings);
@@ -289,7 +299,7 @@ function buildMenu() {
     { label: 'File', submenu: [
       item('New Script', 'new', 'CmdOrCtrl+N'), item('New from a Story Shape…', 'start'), item('My Scripts', 'home', 'CmdOrCtrl+Shift+H'), item('Import…', 'import', 'CmdOrCtrl+O'), { type: 'separator' },
       item('Share…', 'share'), item('Join a Script…', 'join'), item('Friends…', 'friends', 'CmdOrCtrl+Shift+F'), item('Save Script File for Co-writer…', 'export-merge'), { type: 'separator' },
-      item('Title Page…', 'titlepage'), item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
+      item('Title Page…', 'titlepage'), item('Save a Version…', 'version', 'CmdOrCtrl+Shift+S'), item('Versions…', 'versions'), { type: 'separator' }, item('Export PDF…', 'export-pdf', 'CmdOrCtrl+E'), item('Export PDF for Actors…', 'export-actors'), item('Export PDF for a Contest…', 'export-contest'), item('Export PDF with My Notes…', 'export-personal'), item('Export Fountain…', 'export-fountain'), item('Export Final Draft…', 'export-fdx'),
       { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
