@@ -219,3 +219,8 @@ dialog.friends { width: 460px; } .friends-body { display: grid; gap: 14px; } .fr
 .share-button:has(.dot-connected) { border-color: var(--accent); } .gap-band { box-shadow: none; } .sheet { border-radius: 4px; }
 * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; } .scroller, .board-scroller { scrollbar-color: color-mix(in srgb, var(--soft) 55%, transparent) transparent; }
 .bar > *, .context-slot > * { min-width: 0; } .els, .context { flex-wrap: wrap; } @media (max-width: 900px) { .practice-page aside { width: 220px; } }
+
+/* pictures tagged to scenes */
+.board-tag { display: none; position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: pre; padding: 3px 9px; font-size: 11px; line-height: 1.4; border: 0; background: rgb(0 0 0 / .72) !important; color: #fff; } .tagged .board-tag, .chosen .board-tag { display: block; }
+.scene-pic { right: 66px; width: 18px; height: 16px; display: grid; place-items: center; color: var(--soft); } .scene-pics { margin-left: auto; flex: none; align-self: center; color: var(--soft); } .scene-pics .icon { width: 14px; height: 14px; }
+.menu { max-height: calc(100vh - 16px); overflow: auto; } .menu button { white-space: pre; }

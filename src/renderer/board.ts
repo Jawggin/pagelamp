@@ -1,6 +1,8 @@
 // The Board tab: pictures and notes to drag around, beside the script they belong to.
 import * as Y from 'yjs';
-import { BOARD, BOARD_EDIT, type Item, MAX_ITEMS, MAX_PICTURE, MAX_TEXT, REACH, addItems, changeItem, pictureName, pictureSize, readBoard, removeItem } from '../shared/board';
+import { BOARD, BOARD_EDIT, type Item, MAX_ITEMS, MAX_PICTURE, MAX_TEXT, REACH, addItems, changeItem, listScenes, pictureName, pictureSize, readBoard, removeItem, tagScene, taggedLines } from '../shared/board';
+import { upper } from '../shared/script';
+import { FRAGMENT } from '../shared/ydoc';
 import { api, attempt, btn, h, key, menu, toast } from './ui';
 
 const LONG = 1600, WIDE = 280, GAP = 20, ROOM = 600, STEPS = [.25, .5, .75, 1, 1.25, 1.5, 2];
@@ -40,13 +42,15 @@ export function board(doc: Y.Doc, id: string): Board {
   };
   function draw() {
     if (!shown || gone) return;
-    items = readBoard(doc); const here = new Set(items.map(i => i.id));
+    items = readBoard(doc); const here = new Set(items.map(i => i.id)), tags = taggedLines(doc), scenes = new Map(listScenes(doc).map((s, n) => [s.line, `${n + 1}  ${upper(s.text) || 'New scene'}`]));
     for (const [n, el] of nodes) if (!here.has(n)) { el.remove(); nodes.delete(n); if (chosen === n) chosen = ''; if (held === n) held = ''; if (editing === n) editing = ''; }
     items.forEach((i, n) => {
       let el = nodes.get(i.id); if (!el) { el = make(i); nodes.set(i.id, el); surface.append(el); }
       if (held !== i.id) place(el, i);
       el.style.zIndex = String(n + 1); el.classList.toggle('chosen', chosen === i.id);
       if (i.kind === 'picture') {
+        const tag = el.querySelector('.board-tag') as HTMLElement, line = tags.get(i.id), words = line === undefined ? 'Tag a scene' : scenes.get(line)!; el.classList.toggle('tagged', line !== undefined);
+        if (tag.textContent !== words) { tag.textContent = words; tag.setAttribute('aria-label', line === undefined ? words : `Scene ${words}. Change`); }
         const img = el.querySelector('img')!, url = urls.get(i.pic!); el.classList.toggle('waiting', !url);
         if (url) { if (img.src !== url) img.src = url; } else load(i.pic!);
       } else if (editing !== i.id) { const t = el.querySelector('textarea')!; if (t.value !== i.text) t.value = i.text!; }
@@ -57,9 +61,13 @@ export function board(doc: Y.Doc, id: string): Board {
   function make(i: Item): HTMLElement {
     const grip = h('div', { class: 'board-grip', 'aria-hidden': 'true', onpointerdown: (e: PointerEvent) => { e.stopPropagation(); drag(e, i.id, true); } });
     const bin = btn('×', 'Remove', () => remove(i.id), { class: 'board-remove', onpointerdown: (e: Event) => e.stopPropagation() });
-    const inside = i.kind === 'picture' ? [h('img', { alt: '', draggable: 'false' }), h('span', { class: 'board-wait' }, 'This picture has not arrived yet')] : [noteBox(i.id)];
+    const inside = i.kind === 'picture' ? [h('img', { alt: '', draggable: 'false' }), h('span', { class: 'board-wait' }, 'This picture has not arrived yet'), h('button', { type: 'button', class: 'board-tag', onpointerdown: (e: Event) => e.stopPropagation(), ondblclick: (e: Event) => e.stopPropagation(), onkeydown: (e: Event) => e.stopPropagation(), onclick: (e: MouseEvent) => tagMenu(e.currentTarget as HTMLElement, i.id) }, 'Tag a scene')] : [noteBox(i.id)];
     return h('div', { class: `board-item board-${i.kind}`, tabindex: '0', role: 'group', 'aria-label': i.kind === 'picture' ? 'Picture' : 'Note', 'data-id': i.id,
       onfocus: () => choose(i.id), onpointerdown: (e: PointerEvent) => drag(e, i.id, false), ondblclick: () => { if (i.kind === 'note') write(i.id); }, onkeydown: (e: KeyboardEvent) => keys(e, i.id) }, inside, grip, bin);
+  }
+  function tagMenu(at: HTMLElement, n: string) {
+    choose(n); const now = taggedLines(doc).get(n), all = listScenes(doc); if (!all.length) { toast('This script has no scenes yet.'); return; }
+    menu(at, [...all.map((s, k) => ({ label: `${k + 1}  ${upper(s.text) || 'New scene'}`, checked: s.line === now, do: () => tagScene(doc, n, s.line) })), ...(now === undefined ? [] : [null, { label: 'No scene', do: () => tagScene(doc, n, null) }])]);
   }
   function noteBox(n: string) {
     let timer = 0; const keep = () => { clearTimeout(timer); if (!gone && find(n)) changeItem(doc, n, { text: t.value.slice(0, MAX_TEXT) }); };
@@ -169,6 +177,7 @@ export function board(doc: Y.Doc, id: string): Board {
       btn('Undo', '', () => undo.undo(), { class: 'quiet' }), btn('Redo', '', () => undo.redo(), { class: 'quiet' }), h('div', { class: 'zoom', role: 'group', 'aria-label': 'Board size' }, btn('−', 'Smaller', () => step(-1), { class: 'quiet' }), now, btn('+', 'Bigger', () => step(1), { class: 'quiet' }))),
     h('div', { class: 'board-body' }, scroller, empty), picker);
   const changed = () => draw(), resized = new ResizeObserver(() => { if (shown) size(); });
+  const script = doc.getXmlFragment(FRAGMENT); script.observeDeep(changed); // a co-writer may rename or move a scene meanwhile
   map.observeDeep(changed); document.addEventListener('paste', onPaste); resized.observe(scroller);
   return {
     el, arrived: draw,
@@ -182,6 +191,6 @@ export function board(doc: Y.Doc, id: string): Board {
       }
       return false;
     },
-    stop() { leaveNote(); gone = true; map.unobserveDeep(changed); document.removeEventListener('paste', onPaste); resized.disconnect(); undo.destroy(); urls.forEach(u => URL.revokeObjectURL(u)); el.remove(); },
+    stop() { leaveNote(); gone = true; map.unobserveDeep(changed); script.unobserveDeep(changed); document.removeEventListener('paste', onPaste); resized.disconnect(); undo.destroy(); urls.forEach(u => URL.revokeObjectURL(u)); el.remove(); },
   };
 }

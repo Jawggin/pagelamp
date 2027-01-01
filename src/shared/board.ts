@@ -1,12 +1,14 @@
 // The board: pictures and notes laid out beside a script. Where things are lives in the document, like the script does,
 // so it is saved and shared the same way. The pictures themselves are files, named after their own contents.
 import * as Y from 'yjs';
+import { lineId, lineText, moves } from './moves';
+import { FRAGMENT } from './ydoc';
 
 export const BOARD = 'board';
 /** Marks my own changes to the board, so that undoing never touches a co-writer's. */
 export const BOARD_EDIT = { name: 'board-edit' };
 export const MAX_PICTURE = 4e6, MAX_SIDE = 2400, MAX_ITEMS = 300, MAX_TEXT = 2000, REACH = 20000;
-export interface Item { id: string; kind: 'picture' | 'note'; pic?: string; text?: string; x: number; y: number; w: number; h: number; z: number }
+export interface Item { id: string; kind: 'picture' | 'note'; pic?: string; text?: string; /** The heading it is tagged to, by the name that line had at the time. */ scene?: string; x: number; y: number; w: number; h: number; z: number }
 
 const PIC = /^[0-9a-f]{64}$/;
 export const isPictureName = (s: unknown): s is string => typeof s === 'string' && PIC.test(s);
@@ -19,7 +21,8 @@ export function readBoard(doc: Y.Doc): Item[] {
     if (!(m instanceof Y.Map) || out.length >= MAX_ITEMS) return;
     const kind = m.get('kind'), pic = m.get('pic'); if (kind === 'picture' ? !isPictureName(pic) : kind !== 'note') return;
     const at = { x: num(m.get('x'), 0, REACH, 0), y: num(m.get('y'), 0, REACH, 0), w: num(m.get('w'), 60, 3000, 240), h: num(m.get('h'), 40, 3000, 160), z: num(m.get('z'), 0, 1e9, 0) };
-    out.push(kind === 'picture' ? { id, kind, pic: pic as string, ...at } : { id, kind: 'note', text: String(m.get('text') ?? '').slice(0, MAX_TEXT), ...at });
+    const scene = m.get('scene');
+    out.push(kind === 'picture' ? { id, kind, pic: pic as string, ...(typeof scene === 'string' && /^\d+:\d+$/.test(scene) && { scene }), ...at } : { id, kind: 'note', text: String(m.get('text') ?? '').slice(0, MAX_TEXT), ...at });
   });
   return out.sort((a, b) => a.z - b.z || (a.id < b.id ? -1 : 1));
 }
@@ -38,8 +41,47 @@ export function changeItem(doc: Y.Doc, id: string, to: Partial<Pick<Item, 'x' | 
 }
 export const removeItem = (doc: Y.Doc, id: string) => doc.transact(() => doc.getMap(BOARD).delete(id), BOARD_EDIT);
 export function copyBoard(from: Y.Doc, to: Y.Doc) {
-  to.transact(() => { for (const { id, ...it } of readBoard(from)) to.getMap(BOARD).set(id, new Y.Map(Object.entries(it))); });
+  const tags = taggedLines(from), lines = to.getXmlFragment(FRAGMENT); // the copy has the same lines, under new names
+  to.transact(() => { for (const { id, scene: _, ...it } of readBoard(from)) { const line = tags.get(id); to.getMap(BOARD).set(id, new Y.Map(Object.entries({ ...it, ...(line !== undefined && { scene: lineId(lines.get(line) as Y.XmlElement) }) }))); } });
 }
+
+// ---------- pictures tagged to scenes ----------
+const allLines = (doc: Y.Doc) => doc.getXmlFragment(FRAGMENT).toArray() as Y.XmlElement[];
+/** Every scene in the script, with the line its heading is on. */
+export const listScenes = (doc: Y.Doc) => allLines(doc).flatMap((e, line) => (e.getAttribute('el') === 'scene' ? [{ line, text: lineText(e).trim() }] : []));
+/** Tag a picture to the scene headed by this line, or to none. */
+export function tagScene(doc: Y.Doc, id: string, line: number | null) {
+  const m = doc.getMap(BOARD).get(id), e = line === null ? undefined : allLines(doc)[line]; if (!(m instanceof Y.Map) || m.get('kind') !== 'picture' || (line !== null && e?.getAttribute('el') !== 'scene')) return;
+  doc.transact(() => { if (e) m.set('scene', lineId(e)); else m.delete('scene'); m.delete('was'); }, BOARD_EDIT);
+}
+const earlier = (doc: Y.Doc, id: string) => String((doc.getMap(BOARD).get(id) as Y.Map<unknown>).get('was') ?? '').split(' ').filter(s => /^\d+:\d+$/.test(s)).slice(0, 12);
+/** Which line each tagged picture belongs to now. A tag follows its scene when it moves, or is deleted and brought back; while the scene is gone, so is the tag. */
+export function taggedLines(doc: Y.Doc): Map<string, number> {
+  const out = new Map<string, number>(), tagged = readBoard(doc).filter(i => i.scene); if (!tagged.length) return out;
+  const all = allLines(doc), at = new Map(all.map((e, i) => [lineId(e), i])), next = new Map<string, string[]>();
+  moves(doc).forEach((m, to) => next.set(m.from, [...(next.get(m.from) ?? []), to].sort()));
+  const where = (starts: string[]) => {
+    const seen = new Set<string>(), todo = [...starts];
+    for (let n = todo.shift(); n; n = todo.shift()) {
+      if (seen.has(n)) continue; seen.add(n);
+      const i = at.get(n); if (i !== undefined) return i;
+      const [client, clock] = n.split(':').map(Number);
+      if (clock < Y.getState(doc.store, client)) { const s = Y.getItem(doc.store, Y.createID(client, clock)) as unknown; if (s instanceof Y.Item && s.redone) todo.push(`${s.redone.client}:${s.redone.clock}`); } // brought back by undo
+      todo.push(...(next.get(n) ?? []));
+    }
+    return -1;
+  };
+  for (const i of tagged) { const line = where([i.scene!, ...earlier(doc, i.id)]); if (line >= 0 && all[line].getAttribute('el') === 'scene') out.set(i.id, line); }
+  return out;
+}
+const KEEP_TAGS = { name: 'keep-tags' };
+/** Write down the heading's present name, and its earlier ones. What links a line to the one undo brought back is forgotten when the app closes. */
+export function keepTags(doc: Y.Doc) {
+  const all = allLines(doc), stale = [...taggedLines(doc)].map(([id, line]) => ({ id, m: doc.getMap(BOARD).get(id) as Y.Map<unknown>, now: lineId(all[line]) })).filter(x => x.m.get('scene') !== x.now); if (!stale.length) return;
+  doc.transact(() => stale.forEach(({ id, m, now }) => { const was = [...new Set([String(m.get('scene')), ...earlier(doc, id)])].filter(s => s !== now).slice(0, 12); m.set('was', was.join(' ')); m.set('scene', now); }), KEEP_TAGS);
+}
+/** How many pictures each scene heading has. */
+export function picturesByLine(doc: Y.Doc): Map<number, number> { const out = new Map<number, number>(); taggedLines(doc).forEach(l => out.set(l, (out.get(l) ?? 0) + 1)); return out; }
 
 /** Width and height, if these bytes are a WebP picture of a sensible size. Everything on a board is one: we make them ourselves. */
 export function pictureSize(b: Uint8Array): { w: number; h: number } | null {

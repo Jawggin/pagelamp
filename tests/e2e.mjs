@@ -155,6 +155,21 @@ const scenarios = {
     t = await launch(dir); p = t.p; await p.locator('.card-open').first().click(); await p.waitForSelector('.script'); await t.menu('board'); await loaded(3); eq((await boxes()).sort(), all); eq(t.errors, []); await t.app.close();
   },
 
+  async tags(dir) {
+    let t = await launch(dir), { p } = t; await t.fresh(); for (const l of ['int. attic night', 'Dust.', 'ext. harbor day', 'Gulls.', 'int. attic day']) { await t.type(l); await t.press('Enter'); }
+    const tab = n => p.click(`.tabs >> text=${n}`), list = () => p.evaluate(() => [...document.querySelectorAll('.scenes li')].map(e => e.querySelector('.scene-pics')?.title ?? '')), page = () => p.evaluate(() => { const at = [...document.querySelectorAll('.script > p')].map(e => Math.round(e.getBoundingClientRect().top)); return [...document.querySelectorAll('.scene-pic')].map(e => at.findIndex(y => Math.abs(y - e.getBoundingClientRect().top) <= 1)); });
+    eq(await list(), ['', '', '']); await tab('Board'); const png = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d'); g.fillStyle = '#2a6f97'; g.fillRect(0, 0, 400, 300); return c.toDataURL().split(',')[1]; }), file = n => ({ name: n, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await p.setInputFiles('.board input[type=file]', [file('a.png'), file('b.png')]); await until(async () => await p.locator('.board-picture').count() === 2, 'two pictures');
+    const tag = async (n, scene) => { await p.locator('.board-picture').nth(n).focus(); await p.locator('.board-picture').nth(n).locator('.board-tag').click(); await p.click(`.menu >> text=${scene}`); }, labels = () => p.evaluate(() => [...document.querySelectorAll('.board-picture')].map(e => (e.classList.contains('tagged') ? e.querySelector('.board-tag').textContent : '')));
+    await tag(0, 'EXT. HARBOR'); await tag(1, 'EXT. HARBOR'); eq(await labels(), ['2  EXT. HARBOR - DAY', '2  EXT. HARBOR - DAY']); await tag(1, 'INT. ATTIC - DAY'); eq(await labels(), ['2  EXT. HARBOR - DAY', '3  INT. ATTIC - DAY']); await t.shot('tags-board');
+    await t.menu('undo'); await until(async () => (await labels())[1].startsWith('2'), 'undone'); await tag(1, 'No scene'); eq(await labels(), ['2  EXT. HARBOR - DAY', '']); await t.menu('undo'); await until(async () => (await labels())[1] !== '', 'undone again');
+    // In the script: beside the scene in the list, and beside its heading on the page, at any size
+    await tab('Script'); eq(await list(), ['', '2 pictures on the Board', '']); await until(async () => String(await page()) === '2', 'icon by the heading'); await t.menu('zoom-in'); await p.waitForTimeout(200); eq(await page(), [2]); await t.shot('tags-script');
+    await click(t, 1); await t.press(END); await t.type(' More dust, and a great deal of it, enough to fill a second line of the page.'); await p.waitForTimeout(250); eq(await page(), [2]);
+    await drag(t, 1, 0, false); await until(async () => (await list())[0] !== '' && String(await page()) === '0', 'moved with its scene'); await t.menu('undo'); await until(async () => (await list())[1] !== '' && String(await page()) === '2', 'and back');
+    await t.saved(); eq(t.errors, []); await t.app.close(); t = await launch(dir); p = t.p; await p.locator('.card-open').first().click(); await p.waitForSelector('.script'); eq(await list(), ['', '2 pictures on the Board', '']); await until(async () => String(await page()) === '2', 'after a restart'); eq(t.errors, []); await t.app.close();
+  },
+
   async boards(dir) {
     const relay = await startRelay(), [a, b, code] = await two(dir, relay); const png = (t, c) => t.p.evaluate(c => { const x = document.createElement('canvas'); x.width = 900; x.height = 700; const g = x.getContext('2d'); for (let i = 0; i < 4000; i++) { g.fillStyle = `hsl(${c + Math.random() * 40} 60% ${Math.random() * 90}%)`; g.fillRect(Math.random() * 900, Math.random() * 700, 30, 30); } return x.toDataURL('image/png').split(',')[1]; }, c);
     const add = async (t, name, hue) => t.p.setInputFiles('.board input[type=file]', [{ name, mimeType: 'image/png', buffer: Buffer.from(await png(t, hue), 'base64') }]), tab = (t, n) => t.p.click(`.tabs >> text=${n}`);

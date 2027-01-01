@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as Y from 'yjs';
 import { Library } from '../src/main/library';
-import { BOARD, BOARD_EDIT, MAX_ITEMS, addItems, changeItem, pictureName, pictureSize, picturesIn, readBoard, removeItem } from '../src/shared/board';
+import { BOARD, BOARD_EDIT, MAX_ITEMS, addItems, changeItem, pictureName, pictureSize, picturesIn, keepTags, listScenes, picturesByLine, readBoard, removeItem, tagScene, taggedLines } from '../src/shared/board';
 import { readMergeFile, writeMergeFile } from '../src/shared/mergefile';
 import { PictureShare, type Shelf } from '../src/shared/pictures';
 import { block } from '../src/shared/script';
+import { MOVE, followMoves, moveLines } from '../src/shared/moves';
+import { FRAGMENT } from '../src/shared/ydoc';
 import * as ydoc from '../src/shared/ydoc';
 
 /** The start of a WebP, which is all anything here looks at. */
@@ -87,4 +89,29 @@ it('takes nothing wrong or unasked for, and gives nothing that is not on the boa
 it('asks again when a co-writer goes quiet or leaves', async () => {
   let t = 0; const n = await pictureName(pic(1)), to: string[] = [], x = new PictureShare(shelf([n]), (_d, p) => to.push(p), () => t);
   x.join('a'); await wait(); x.join('b'); await wait(); expect(to).toEqual(['a']); x.leave('a'); await wait(); expect(to).toEqual(['a', 'b']); t = 61000; await x.look(); expect(to).toEqual(['a', 'b', 'b']); x.close();
+});
+
+const three = () => ydoc.newDoc({ blocks: [block('scene', 'INT. A'), block('action', 'a'), block('scene', 'INT. B'), block('action', 'b'), block('scene', 'INT. B')], titlePage: { title: 'One' } } as any);
+it('tags a picture to a scene, which the tag then follows', async () => {
+  const doc = three(), pin = await pictureName(pic(1)), [p, q, note] = addItems(doc, [{ kind: 'picture', pic: pin, ...at }, { kind: 'picture', pic: pin, ...at }, { kind: 'note', text: '', ...at }]), f = doc.getXmlFragment(FRAGMENT);
+  expect(listScenes(doc).map(s => s.line)).toEqual([0, 2, 4]); tagScene(doc, p, 2); tagScene(doc, q, 2); tagScene(doc, note, 2); tagScene(doc, q, 1); // a line that is not a heading changes nothing
+  expect([...picturesByLine(doc)]).toEqual([[2, 2]]); tagScene(doc, q, null); expect([...picturesByLine(doc)]).toEqual([[2, 1]]);
+  moveLines(doc, 2, 2, 0); expect(taggedLines(doc).get(p)).toBe(0); moveLines(doc, 0, 2, 4); expect(taggedLines(doc).get(p)).toBe(2);
+  // Deleted: no tag, and it does not jump to the other scene of the same name. Undone: back again.
+  const undo = new Y.UndoManager(f, { captureTimeout: 0 }); doc.transact(() => f.delete(2, 1)); expect(taggedLines(doc).size).toBe(0); undo.undo(); expect(taggedLines(doc).get(p)).toBe(2);
+  (f.get(2) as Y.XmlElement).setAttribute('el', 'action'); expect(taggedLines(doc).size).toBe(0);
+});
+it('keeps tags through a co-writer’s move, a bad value, and a copy', async () => {
+  const a = three(), b = new Y.Doc(), swap = () => { Y.applyUpdate(a, Y.encodeStateAsUpdate(b)); Y.applyUpdate(b, Y.encodeStateAsUpdate(a)); }, stop = [followMoves(a), followMoves(b)]; swap();
+  const [p, odd] = addItems(a, [{ kind: 'picture', pic: await pictureName(pic(1)), ...at }, { kind: 'picture', pic: await pictureName(pic(2)), ...at }]); tagScene(a, p, 2); moveLines(b, 2, 2, 0); swap();
+  (a.getMap(BOARD).get(odd) as Y.Map<unknown>).set('scene', '9:99999'); swap(); expect([...taggedLines(a)]).toEqual([[p, 0]]); expect([...taggedLines(b)]).toEqual([[p, 0]]); stop.forEach(f => f());
+  const { id } = await lib.add(script); await lib.save(id, ydoc.save(a), { title: 'One', pages: 1 }); const copy = ydoc.load((await lib.open((await lib.duplicate(id)).id)).state); expect([...taggedLines(copy)]).toEqual([[p, 0]]);
+});
+
+it('keeps a tag through move, undo, redo and closing the app in between', async () => {
+  const doc = three(), [p] = addItems(doc, [{ kind: 'picture', pic: await pictureName(pic(1)), ...at }]), undo = new Y.UndoManager(doc.getXmlFragment(FRAGMENT), { trackedOrigins: new Set([MOVE]), captureTimeout: 0 });
+  const both = (line: number) => { expect(taggedLines(doc).get(p)).toBe(line); keepTags(doc); expect(taggedLines(doc).get(p)).toBe(line); expect(taggedLines(ydoc.load(ydoc.save(doc))).get(p)).toBe(line); };
+  tagScene(doc, p, 2); both(2); moveLines(doc, 2, 2, 0); both(0);
+  for (let i = 0; i < 4; i++) { undo.undo(); both(2); undo.redo(); both(0); }
+  tagScene(doc, p, 4); both(4); expect((doc.getMap(BOARD).get(p) as Y.Map<unknown>).get('was')).toBeUndefined(); // a new tag starts afresh
 });
