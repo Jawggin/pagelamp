@@ -176,10 +176,10 @@ export function board(doc: Y.Doc, id: string): Board {
 
   const choosePictures = () => picker.click();
   const empty = h('div', { class: 'board-empty' }, h('h2', {}, 'A place for the look of your script'), h('p', {}, 'Drop in pictures of places, faces, clothes, light and color. Copy and paste works too.'), h('button', { type: 'button', class: 'primary big', onclick: choosePictures }, 'Add pictures'), h('p', { class: 'note' }, 'The board stays with this script. It is never part of the script itself.'));
-  const el = h('div', { class: 'board',
+  const el = h('div', { class: 'board', role: 'main', 'aria-label': 'Board',
     ondragover: (e: DragEvent) => { if (!isDrop(e)) return; e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; el.classList.add('dropping'); }, ondragleave: (e: DragEvent) => { if (!el.contains(e.relatedTarget as Node)) el.classList.remove('dropping'); },
     ondrop: (e: DragEvent) => { el.classList.remove('dropping'); if (!isDrop(e)) return; e.preventDefault(); const f = [...e.dataTransfer!.files]; if (f.length) addFiles(f, e); else toast('That only dropped a link. Copy the picture itself and paste it here.', true); } },
-    h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Board' }, h('button', { type: 'button', onclick: choosePictures }, 'Add pictures'), h('button', { type: 'button', onclick: () => addNote() }, 'Add note'), h('span', { class: 'fill' }), btn('Export PDF', 'The whole Board on one sheet, to send or print', () => { leaveNote(); saveBoard(doc, id); }, { class: 'quiet' }),
+    h('h1', { class: 'hidden-text' }, 'Board'), h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Board' }, h('button', { type: 'button', onclick: choosePictures }, 'Add pictures'), h('button', { type: 'button', onclick: () => addNote() }, 'Add note'), h('span', { class: 'fill' }), btn('Export PDF', 'The whole Board on one sheet, to send or print', () => { leaveNote(); saveBoard(doc, id); }, { class: 'quiet' }),
       btn('Undo', '', () => undo.undo(), { class: 'quiet' }), btn('Redo', '', () => undo.redo(), { class: 'quiet' }), h('div', { class: 'zoom', role: 'group', 'aria-label': 'Board size' }, btn('−', 'Smaller', () => step(-1), { class: 'quiet' }), now, btn('+', 'Bigger', () => step(1), { class: 'quiet' }))),
     h('div', { class: 'board-body' }, scroller, empty), picker);
   const changed = () => draw(), resized = new ResizeObserver(() => { if (shown) size(); });

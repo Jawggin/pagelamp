@@ -22,7 +22,7 @@ export function wall(view: EditorView, doc: Y.Doc, id: string, o: WallTools) {
   let mapOn = false; const map = h('div', { class: 'map-box', hidden: true }), seg = (name: string, on: boolean) => h('button', { type: 'button', role: 'tab', class: 'seg', onclick: () => setMap(on) }, name), cardsTab = seg('Cards', false), mapTab = seg('Story map', true);
   function setMap(on: boolean) { mapOn = on; for (const [t, x] of [[cardsTab, !on], [mapTab, on]] as const) { t.classList.toggle('on', x); t.setAttribute('aria-selected', String(x)); } grid.hidden = add.hidden = help.hidden = on; map.hidden = !on; draw(); }
   const help = h('p', { class: 'soft wall-help' }, `Drag a card to move its scene. ${key('Mod+Z')} undoes it. What you write under a heading is only for you and your co-writer, and never in the script.`);
-  const el = h('div', { class: 'wall', hidden: true }, h('div', { class: 'segs wall-tabs', role: 'tablist' }, cardsTab, mapTab), help, grid, add, map);
+  const el = h('div', { class: 'wall', hidden: true, role: 'region', 'aria-label': 'Scene cards and story map' }, h('div', { class: 'segs wall-tabs', role: 'tablist' }, cardsTab, mapTab), help, grid, add, map);
   const cards = new Map<string, Card>(), urls = new Map<string, string>(), loading = new Set<string>(); let timer = 0, gone = false, dragging = -1, settled = false;
   const ready = () => !view.isDestroyed && doc.getXmlFragment(FRAGMENT).length === view.state.doc.childCount, all = () => scenes(cmd.lines(view.state.doc).map(l => l.el));
 

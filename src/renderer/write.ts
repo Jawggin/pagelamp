@@ -113,7 +113,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       ],
     }),
     scrollThreshold: { top: 60, bottom: 90, left: 0, right: 0 }, scrollMargin: { top: 80, bottom: 140, left: 0, right: 0 },
-    attributes: { class: 'script', spellcheck: 'true', 'aria-label': 'Script', role: 'textbox', 'aria-multiline': 'true' },
+    attributes: { class: 'script', spellcheck: 'true', 'aria-label': 'Script', role: 'textbox', 'aria-multiline': 'true', tabindex: '0' },
     handleTextInput: cmd.typed, handleDrop: (_v, e) => !!side2?.drop(e as DragEvent),
     clipboardTextSerializer: s => (s.content.childCount > 1 ? blocksToFountain(cmd.wholeLines(s).map(toBlock)) : s.content.textBetween(0, s.content.size, '\n')),
     handlePaste(v, e, slice) {
@@ -394,14 +394,15 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const theme = (t: Settings['theme'], label: string) => ({ label, checked: settings.theme === t, do: async () => { Object.assign(settings, await api.setSettings({ theme: t })); view.focus(); } });
   const toggleSide = () => { glide(mount.parentElement, () => { root.firstElementChild!.classList.toggle('no-side'); }); view.focus(); };
 
-  root.replaceChildren(h('div', { class: practice ? 'write practice' : 'write' },
-    h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), cardsButton, castButton, btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet side-toggle' }), title, h('span', { class: 'fill' }),
+  const topHeading = practice ? null : h('h1', { class: 'hidden-text' }, 'Untitled script'), kindNow = h('span', { class: 'hidden-text', role: 'status' }); let saidKind = '';
+  root.replaceChildren(h('div', { class: practice ? 'write practice' : 'write', role: practice ? undefined : 'main', 'aria-label': practice ? undefined : 'Script' }, topHeading,
+    h('header', { class: 'top', role: 'group', 'aria-label': 'Script tools' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), cardsButton, castButton, btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet side-toggle' }), title, h('span', { class: 'fill' }),
       review?.button, side2?.button, undoB, redoB,
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
       btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); showCast(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); showCast(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); showCast(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); showCast(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on && !cards.mapOn, do: () => { cards?.setMap(false); showCards(true); } }, { label: 'Story map', checked: !!cards?.on && cards.mapOn, do: () => { cards?.setMap(true); showCards(true); } }, { label: 'Characters', hint: key('Mod+Shift+P'), checked: !!cast?.on, do: () => showCast() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Versions…', do: () => { versionsDialog(versionTools).then(() => view.hasFocus() || view.isDestroyed || cards?.on || view.focus()); } }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
-    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.invite, voice.bar, voice.savingBar, findBar, scroller), extras.panel, refs?.panel, side2?.panel, review?.panel, cards?.el, cast?.el),
-    leaveFocus, h('footer', {}, count, goalButton, h('span', { class: 'fill' }), status, zoom.controls)));
+    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.invite, voice.bar, voice.savingBar, findBar, scroller, kindNow), extras.panel, refs?.panel, side2?.panel, review?.panel, cards?.el, cast?.el),
+    leaveFocus, h('footer', { role: 'group', 'aria-label': 'About this script' }, count, goalButton, h('span', { class: 'fill' }), status, zoom.controls)));
 
   // ---------- keep the controls and the script telling the same story ----------
   const setOptions = (s: HTMLSelectElement | HTMLDataListElement, items: [string, string][]) => { const k = JSON.stringify(items); if (s.dataset.k !== k) { s.dataset.k = k; s.replaceChildren(...items.map(([v, l]) => h('option', { value: v }, l))); } };
@@ -409,6 +410,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   function refresh(force = false) {
     const state = view.state, c = cmd.current(state), all = cmd.lines(state.doc);
     elButtons.forEach((b, i) => { const on = ELEMENTS[i] === c.el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    if (saidKind !== c.el) { saidKind = c.el; kindNow.textContent = elButtons[ELEMENTS.indexOf(c.el)].textContent; } // for anyone who cannot see where the line sits
     const speech = ['character', 'dialogue', 'paren'].includes(c.el), g = speech ? 'character' : c.el;
     for (const [k, el] of Object.entries(groups)) el!.hidden = k !== g;
     context.hidden = !groups[g];
@@ -449,7 +451,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     if (force || lastDoc !== state.doc) {
       const l = pagesKey.getState(state)!.layout, t = readTitlePage(doc), secs = runningTime(all);
       count.textContent = `${plural(l.count, 'page')}${t.include ? ' + title page' : ''}${secs ? ` · ${sayTime(secs)}` : ''}`; count.title = 'The time is a guess from your dialogue and action, not from the page count.';
-      if (!practice) document.title = t.title || api.app.name;
+      if (!practice) document.title = t.title || api.app.name; if (topHeading && topHeading.textContent !== t.title) topHeading.textContent = t.title || 'Untitled script';
       practice?.(docBlocks(state.doc));
       if (!findBar.hidden && findBox.value) { const f = assistKey.getState(state)!.find; findCount.textContent = f.hits.length ? `${f.at + 1} of ${f.hits.length}` : 'Not found'; }
     }

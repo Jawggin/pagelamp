@@ -7,6 +7,8 @@ import { Writer, write } from './write';
 import type { Opened } from '../shared/api';
 import type { Script } from '../shared/script';
 import { learnView } from './learn';
+import { EXAMPLES } from '../shared/lessons';
+import { whereDialog } from './welcome';
 import { readView } from './read';
 import { ideaDialog } from './drawer';
 import { starterDialog } from './starters';
@@ -22,10 +24,12 @@ if (mac) document.body.classList.add('mac');
 type Side = 'Script' | 'Board' | 'Read' | 'Learn';
 const over = h('div', { id: 'learn', hidden: true }), boardOver = h('div', { id: 'board', hidden: true }), readOver = h('div', { id: 'read', hidden: true });
 const tab = (name: Side, on: boolean) => h('button', { type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false', onmousedown: (e: Event) => e.preventDefault(), onclick: () => show(name) }, name);
+/** Left and right move between the tabs, like any set of tabs. */
+const alongTabs = (e: KeyboardEvent) => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const all = Object.values(tabs).filter(t => !t.disabled), i = all.indexOf(e.target as HTMLButtonElement); if (i < 0) return; e.preventDefault(); const to = e.key === 'Home' ? all[0] : e.key === 'End' ? all.at(-1)! : all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]; show(to.textContent as Side).then(() => to.focus()); };
 const tabs = { Script: tab('Script', true), Board: tab('Board', false), Read: tab('Read', false), Learn: tab('Learn', false) };
 let side: Side = 'Script';
 const updates = updateButton(), corner = h('div', { class: 'corner' }, updates.button);
-root.before(h('div', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Parts of the app' }, tabs.Script, tabs.Board, tabs.Read, tabs.Learn), corner)); root.after(boardOver, readOver, over);
+root.before(h('header', { class: 'strip' }, h('div', { role: 'tablist', class: 'tabs', 'aria-label': 'Parts of the app', onkeydown: alongTabs }, tabs.Script, tabs.Board, tabs.Read, tabs.Learn), corner)); root.after(boardOver, readOver, over);
 let learn: ReturnType<typeof learnView> | null = null, read: ReturnType<typeof readView> | null = null;
 const showLearn = (on: boolean, lesson?: string) => show(on ? 'Learn' : 'Script', lesson);
 async function show(to: Side, lesson?: string) {
@@ -59,7 +63,7 @@ async function go(next: () => Promise<void>) {
   finally { moving = false; }
 }
 const receive = () => importScript(open, writer ?? undefined);
-const drawHome = () => home(root, open, () => create(), join, receive, start);
+const drawHome = () => home(root, open, () => create(), join, receive, start, () => showLearn(true, EXAMPLES[0].id));
 const showHome = () => go(drawHome);
 const showScript = async (get: () => Promise<Opened>, plan = false) => {
   const o = await attempt(get);
@@ -88,6 +92,7 @@ api.onMenu(c => {
   if (c === 'switch') { if (!document.querySelector('dialog[open]')) showLearn(over.hidden === true); return; }
   if (c === 'board') { if (!document.querySelector('dialog[open]')) show(side === 'Board' ? 'Script' : 'Board'); return; }
   if (c === 'shortcuts') { if (!document.querySelector('dialog[open]')) shortcutsDialog(); return; }
+  if (c === 'where') { if (!document.querySelector('dialog[open]')) { const back = document.activeElement as HTMLElement | null; whereDialog().then(() => back?.focus({ preventScroll: true })); } return; }
   if (c === 'goal') { if (!document.querySelector('dialog[open]')) goalDialog().then(s => { if (s) writer?.goal?.(s); }); return; }
   if (c === 'idea') { if (!document.querySelector('dialog[open]')) { const back = document.activeElement as HTMLElement | null; ideaDialog().then(() => back?.focus({ preventScroll: true })); } return; }
   if (c === 'start') { if (!document.querySelector('dialog[open]')) start(); return; }

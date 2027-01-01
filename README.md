@@ -5,7 +5,7 @@ A simple desktop screenwriting app.
     npm install
     npm start          run the app
     npm test           pagination, import/export and storage tests
-    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting, learn, hints, friends, colors, moving, reading, presets, zoom, board, boards, tags, refs, palette, cues, motion, comfort, films, cards, cardsboth, starters, versions, cast, drawer, review, storymap, atonce, paper, suggest, betterVoices, table, shelf, hidden)
+    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting, learn, hints, friends, colors, moving, reading, presets, zoom, board, boards, tags, refs, palette, cues, motion, comfort, films, cards, cardsboth, starters, versions, cast, drawer, review, storymap, atonce, paper, suggest, betterVoices, table, shelf, access, hidden
     npm run e2e -- public   two copies over the real public relays (needs the internet)
 
     npm run package    build the Mac and Windows installers into release/ (unsigned)

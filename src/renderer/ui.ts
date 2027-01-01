@@ -31,9 +31,12 @@ export function icon(n: string) {
   const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', PATHS[n]); s.append(p); return s;
 }
 
+/** Read out by a screen reader. It has to be on the page before the words arrive, and inside the open window if there is one. */
+const spoken = h('div', { class: 'hidden-text', role: 'status' });
+export function speak(text: string) { (document.querySelector('dialog[open]') ?? document.body).append(spoken); spoken.textContent = ''; setTimeout(() => { spoken.textContent = text; }, 60); }
 export function toast(text: string, bad = false) {
   document.querySelector('.toast')?.remove();
-  const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: 'status' }, text);
+  const t = h('div', { class: 'toast' + (bad ? ' bad' : '') }, text); speak(text);
   t.setAttribute('popover', 'manual'); document.body.append(t); t.showPopover(); // above any open window
   setTimeout(() => { t.classList.add('leaving'); setTimeout(() => t.remove(), 160); }, bad ? 7000 : 4000);
 }

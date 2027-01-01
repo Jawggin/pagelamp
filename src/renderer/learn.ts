@@ -17,7 +17,7 @@ export function page(blocks: Block[], from = 0) {
 export function learnView(root: HTMLElement, settings: Settings, openCopy: (s: Script) => void) {
   let at = '', practice: Writer | null = null, tidy: () => void = () => {};
   const learned = new Set(settings.learned);
-  const list = h('nav', { class: 'lessons', 'aria-label': 'Lessons' }), main = h('div', { class: 'lesson' });
+  const list = h('nav', { class: 'lessons', 'aria-label': 'Lessons' }), main = h('div', { class: 'lesson', role: 'main' });
   root.replaceChildren(h('div', { class: 'learn' }, list, main));
 
   const mark = (id: string, on: boolean) => { if (learned.has(id) === on) return; on ? learned.add(id) : learned.delete(id); attempt(() => api.setSettings({ learned: [...learned] })); drawList(); };
