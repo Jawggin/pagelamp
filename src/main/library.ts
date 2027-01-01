@@ -9,6 +9,7 @@ import { layout } from '../shared/layout';
 import { followMoves } from '../shared/moves';
 import { copyBoard, isPictureName, pictureSize, picturesIn } from '../shared/board';
 import { MAX_NAME, MAX_VERSIONS, type Version } from '../shared/versions';
+import { copyCast } from '../shared/cast';
 import { copyCards, setPrompts } from '../shared/cards';
 import * as ydoc from '../shared/ydoc';
 
@@ -81,7 +82,7 @@ export class Library {
     await fs.mkdir(this.dir(id), { recursive: true });
     const title = s.titlePage.title || 'Untitled script', doc = ydoc.newDoc({ ...s, titlePage: { ...s.titlePage, title } });
     if (Array.isArray(s.cards)) setPrompts(doc, s.cards);
-    if (like) { copyCards(like.doc, doc); copyBoard(like.doc, doc); for (const n of picturesIn(doc)) { const b = await this.picture(like.id, n); if (b) await this.keepPicture(id, n, b); } }
+    if (like) { copyCast(like.doc, doc); copyCards(like.doc, doc); copyBoard(like.doc, doc); for (const n of picturesIn(doc)) { const b = await this.picture(like.id, n); if (b) await this.keepPicture(id, n, b); } }
     const info = { id, title, created: t, updated: t, pages: layout(s.blocks).count, doc: ydoc.docId(doc) };
     await writeSafely(this.file(id), ydoc.save(doc));
     await this.writeInfo(info);

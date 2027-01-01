@@ -238,7 +238,7 @@ export function toggleExtension(view: EditorView, ext: string) {
   const rest = cue.ext.filter(e => !other.includes(e));
   setLineText(view, i, formatCue({ name: cue.name, ext: cue.ext.includes(ext) ? rest : [ext, ...rest] }));
 }
-export function renameCharacter(view: EditorView, from: string, to: string, mentions: boolean) {
+export function renameCharacter(view: EditorView, from: string, to: string, mentions: boolean, along?: () => void) {
   const { state } = view, tr = state.tr, target = upper(to.trim().replace(/[()]/g, ''));
   if (!target) return 0;
   let n = 0;
@@ -251,7 +251,7 @@ export function renameCharacter(view: EditorView, from: string, to: string, ment
     if (node.attrs.el === 'character') { const cue = parseCue(t); if (cue.name === from) { setText(tr, at, node, formatCue({ ...cue, name: target })); n++; } }
     else if (mentions) for (const m of [...t.matchAll(re)].reverse()) { const p = at + 1 + m.index; tr.insertText(m[0] === from ? target : title(target), p, p + m[0].length); }
   });
-  if (tr.docChanged) view.dispatch(tr);
+  if (tr.docChanged) { view.dispatch(tr); along?.(); } // together, so one undo takes back both
   step(view.state);
   return n;
 }

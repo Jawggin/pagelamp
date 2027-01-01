@@ -8,7 +8,7 @@ import { api, attempt, btn, h, key, menu, toast } from './ui';
 
 const LONG = 1600, WIDE = 280, GAP = 20, ROOM = 600, STEPS = [.25, .5, .75, 1, 1.25, 1.5, 2];
 /** Any picture becomes a WebP of a sensible size. Redrawing it also drops hidden details such as where a photo was taken. */
-async function prepare(f: File): Promise<{ bytes: Uint8Array; w: number; h: number }> {
+export async function prepare(f: File): Promise<{ bytes: Uint8Array; w: number; h: number }> {
   if (f.size > 100e6) throw new Error(`“${f.name}” is too big.`);
   let pic = await createImageBitmap(f).catch(() => null);
   if (!pic) { const b = await api.convertPicture(f).catch(() => null); if (b) pic = await createImageBitmap(new Blob([b as BlobPart])).catch(() => null); }

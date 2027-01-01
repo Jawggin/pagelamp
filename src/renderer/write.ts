@@ -23,6 +23,8 @@ import { pictureMark, scenePics } from './scenepics';
 import { sceneRefs } from './refs';
 import { CARDS, CARD_EDIT, keepCards, promptsFor } from '../shared/cards';
 import { wall } from './wall';
+import { CAST, CAST_EDIT, planned, renameCast } from '../shared/cast';
+import { castPages } from './cast';
 import { RESTORE } from '../shared/versions';
 import { type VersionTools, saveVersion, versionsDialog } from './versions';
 import { type Board, board } from './board';
@@ -89,7 +91,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const mount = h('div', { class: 'sheet' }), scroller = h('div', { class: 'scroller' }, mount);
   const marks = { b: toggleMark(schema.marks.strong), i: toggleMark(schema.marks.em), u: toggleMark(schema.marks.underline) };
   const start = initProseMirrorDoc(fragment, schema);
-  let extras: ReturnType<typeof together> | undefined, hints: ReturnType<typeof hintDots> | undefined, pics: ReturnType<typeof scenePics> | undefined, refs: ReturnType<typeof sceneRefs> | undefined, cards: ReturnType<typeof wall> | undefined;
+  let extras: ReturnType<typeof together> | undefined, hints: ReturnType<typeof hintDots> | undefined, pics: ReturnType<typeof scenePics> | undefined, refs: ReturnType<typeof sceneRefs> | undefined, cards: ReturnType<typeof wall> | undefined, cast: ReturnType<typeof castPages> | undefined;
   const view: EditorView = new EditorView(mount, {
     state: EditorState.create({
       doc: start.doc,
@@ -124,7 +126,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       else v.dispatch(v.state.tr.insertText(text.replace(/\s*\n\s*/g, ' ')).scrollIntoView());
       return true;
     },
-    dispatchTransaction(tr) { if (view.isDestroyed) return; const before = tr.docChanged ? pagesKey.getState(view.state)!.layout.rows : 0; view.updateState(view.state.apply(tr)); refresh(); const from = tr.getMeta('y-sync$'), mine = !from?.isChangeOrigin || from.isUndoRedoOperation; if (tr.docChanged && mine) count1(pagesKey.getState(view.state)!.layout.rows - before); if (mine && !tr.getMeta('pointer') && (tr.docChanged || tr.selectionSet)) middle(); extras?.line(); if (tr.docChanged) { extras?.refresh(); pics?.refresh(); refs?.refresh(); cards?.refresh(); } if (tr.docChanged || tr.selectionSet) hints?.refresh(); },
+    dispatchTransaction(tr) { if (view.isDestroyed) return; const before = tr.docChanged ? pagesKey.getState(view.state)!.layout.rows : 0; view.updateState(view.state.apply(tr)); refresh(); const from = tr.getMeta('y-sync$'), mine = !from?.isChangeOrigin || from.isUndoRedoOperation; if (tr.docChanged && mine) count1(pagesKey.getState(view.state)!.layout.rows - before); if (mine && !tr.getMeta('pointer') && (tr.docChanged || tr.selectionSet)) middle(); extras?.line(); if (tr.docChanged) { extras?.refresh(); pics?.refresh(); refs?.refresh(); cards?.refresh(); cast?.refresh(); } if (tr.docChanged || tr.selectionSet) hints?.refresh(); },
   });
 
   // ---------- writing together ----------
@@ -143,9 +145,10 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const appear = () => { introduce(doc, me()); awareness.setLocalStateField('user', { id: me().id, name: me().name, color: person(doc, me().id)!.color }); };
   // The board's pictures: shown from this computer, and fetched from a co-writer when one is missing
   const pane = practice ? undefined : board(doc, id); if (!practice) { refs = sceneRefs(doc, id, { paper: () => mount.parentElement, opened: () => extras!.panel.hidden || extras!.toggle(false), back: () => view.focus() }); pics = scenePics(view, doc, mount, line => refs!.toggle(line)); extras.whenOpened(() => refs!.close()); }
-  const shelf = { missing: async () => { const want = picturesIn(doc); if (!want.length) return []; const have = new Set(await api.pictures(id)); return want.filter(n => !have.has(n)); }, find: async (n: string) => (picturesIn(doc).includes(n) ? api.picture(id, n) : null), keep: async (n: string, b: Uint8Array) => { await api.keepPicture(id, n, b); pane?.arrived(); refs?.refresh(); } };
+  const shelf = { missing: async () => { const want = picturesIn(doc); if (!want.length) return []; const have = new Set(await api.pictures(id)); return want.filter(n => !have.has(n)); }, find: async (n: string) => (picturesIn(doc).includes(n) ? api.picture(id, n) : null), keep: async (n: string, b: Uint8Array) => { await api.keepPicture(id, n, b); pane?.arrived(); refs?.refresh(); cast?.refresh(); } };
   const onCards = () => cards?.refresh(); doc.getMap(CARDS).observe(onCards);
-  const undoer = yUndoPluginKey.getState(view.state)!.undoManager; undoer.addToScope(doc.getMap(CARDS)); undoer.addTrackedOrigin(CARD_EDIT); undoer.addTrackedOrigin(RESTORE); // what is written on a card undoes with everything else
+  const undoer = yUndoPluginKey.getState(view.state)!.undoManager; undoer.addToScope(doc.getMap(CARDS)); undoer.addTrackedOrigin(CARD_EDIT); undoer.addTrackedOrigin(RESTORE); undoer.addToScope(doc.getMap(CAST)); undoer.addTrackedOrigin(CAST_EDIT);
+  const onCast = () => { cast?.refresh(); link?.look(); refresh(true); }; doc.getMap(CAST).observe(onCast); // what is written on a card undoes with everything else
   const onBoard = () => { cards?.refresh(); link?.look(); pics?.refresh(); refs?.refresh(); refresh(true); };
   doc.getMap(BOARD).observeDeep(onBoard);
   const connect = () => { if (!code) return; link ??= new Link(doc, awareness, code); link.shelf = shelf; link.look(); link.onChange = showLink; appear(); showLink(); };
@@ -235,7 +238,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   }, { class: 'quiet color-button' });
   const groups: Partial<Record<El, HTMLElement>> = {
     scene: h('div', { class: 'context' }, h('div', { class: 'segs' }, places), locationBox, locationList, timeBox, colorBtn),
-    character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => renameCharacter(), { class: 'quiet', 'data-lesson': 'same-names' })),
+    character: h('div', { class: 'context' }, whoBox, h('div', { class: 'segs' }, ext), btn('Rename…', 'Rename this character everywhere', () => { renameCharacter(); }, { class: 'quiet', 'data-lesson': 'same-names' })),
     transition: h('div', { class: 'context' }, h('div', { class: 'segs' }, cuts)),
   };
   const cueBtn = btn('Cue', 'Add music, a sound or a light change on its own line. Or type “music: soft piano” and press Enter.', e => menu(e.currentTarget as HTMLElement, [
@@ -286,8 +289,15 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   // ---------- the story as cards ----------
   const cardsButton = btn(icon('cards'), `Scene cards  ${key('Mod+Shift+K')}`, () => showCards(), { class: 'quiet cards-toggle', 'aria-pressed': 'false' });
   if (!practice) cards = wall(view, doc, id, { plain, move: (n, before) => moveScene(n, before), go: line => { showCards(false); jump(line); } });
+  const castButton = btn(icon('people'), `Characters  ${key('Mod+Shift+P')}`, () => showCast(), { class: 'quiet cast-toggle', 'aria-pressed': 'false' });
+  if (!practice) cast = castPages(view, doc, id, { go: line => { showCast(false); jump(line); }, rename: n => renameCharacter(n) });
+  function showCast(on = !cast?.on) {
+    if (!cast || on === cast.on) return; const at = cmd.cueIndex(view.state.doc, cmd.current(view.state).index); if (on) { showCards(false); document.body.classList.remove('focus'); extras!.toggle(false); refs?.close(); closeFind(); voice.stop(); }
+    root.firstElementChild!.classList.toggle('walled', on); castButton.classList.toggle('on', on); castButton.setAttribute('aria-pressed', String(on)); cast.show(on, at >= 0 ? parseCue(view.state.doc.child(at).textContent).name : '');
+    if (!on) { view.focus(); extras?.refresh(); hints?.refresh(); pics?.refresh(); view.dispatch(view.state.tr.scrollIntoView()); }
+  }
   function showCards(on = !cards?.on) {
-    if (!cards || on === cards.on) return; if (on) { document.body.classList.remove('focus'); extras!.toggle(false); refs?.close(); closeFind(); voice.stop(); }
+    if (!cards || on === cards.on) return; if (on) { showCast(false); document.body.classList.remove('focus'); extras!.toggle(false); refs?.close(); closeFind(); voice.stop(); }
     root.firstElementChild!.classList.toggle('walled', on); cardsButton.classList.toggle('on', on); cardsButton.setAttribute('aria-pressed', String(on)); cards.show(on, cmd.current(view.state).index);
     if (!on) { view.focus(); extras?.refresh(); hints?.refresh(); pics?.refresh(); view.dispatch(view.state.tr.scrollIntoView()); }
   }
@@ -312,7 +322,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   document.addEventListener('keydown', onEsc);
   const zoom = pageZoom(mount, scroller, practice ? 1 : settings.zoom, { save: z => { if (practice) return; settings.zoom = z; attempt(() => api.setSettings({ zoom: z })); }, focus: () => view.focus() });
   const jump = (index: number) => {
-    showCards(false); // a line can only be shown on the page
+    showCards(false); showCast(false); // a line can only be shown on the page
     const pos = cmd.posOf(view.state.doc, index), n = view.state.doc.child(index);
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + n.nodeSize - 1)));
     view.focus();
@@ -341,18 +351,19 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     if (r) toast(r.missing.length ? `Exported, but these characters are not in Courier Prime and print as “?”: ${r.missing.slice(0, 8).join(' ')}` : `Exported to ${r.path.split(/[\\/]/).pop()}${r.notePages ? `, with ${plural(r.notePages, 'page')} of notes at the end` : ''}`, r.missing.length > 0);
     view.focus();
   }
-  async function renameCharacter() {
+  /** Returns the new name, if it was changed. */
+  async function renameCharacter(which?: string): Promise<string | null> {
     const all = charactersIn(cmd.lines(view.state.doc));
-    if (!all.length) { toast('No characters yet.'); return; }
-    const i = cmd.cueIndex(view.state.doc, cmd.current(view.state).index), now = i >= 0 ? parseCue(view.state.doc.child(i).textContent).name : all[0];
+    if (!all.length) { toast('No characters yet.'); return null; }
+    const i = cmd.cueIndex(view.state.doc, cmd.current(view.state).index), now = which ?? (i >= 0 ? parseCue(view.state.doc.child(i).textContent).name : all[0]); let done: string | null = null;
     const from = h('select', { 'aria-label': 'Character' }, all.map(n => h('option', { value: n, selected: n === now }, n))), to = h('input', { type: 'text', placeholder: 'New name', 'aria-label': 'New name', required: true, autofocus: true, maxlength: 60 });
     const also = h('input', { type: 'checkbox' }), warn = h('p', { class: 'note' });
     to.oninput = () => { const n = parseCue(to.value).name; warn.textContent = n !== from.value && all.includes(n) ? `${n} is already in the script. Their lines will be combined.` : ''; };
     if (await ask('Rename character everywhere', [h('div', { class: 'row' }, from, h('span', {}, '→'), to), h('label', { class: 'check' }, also, 'Also where the name appears in action and dialogue'), warn], 'Rename')) {
-      const n = cmd.renameCharacter(view, from.value, parseCue(to.value).name, also.checked);
-      if (n) toast(`Renamed in ${plural(n, 'place')}.`);
+      const name = parseCue(to.value).name; const n = cmd.renameCharacter(view, from.value, name, also.checked, () => renameCast(doc, from.value, name));
+      if (n) { done = name; toast(`Renamed in ${plural(n, 'place')}.`); }
     }
-    view.focus();
+    if (!which) view.focus(); return done;
   }
   async function forActors() {
     const who = h('select', { 'aria-label': 'Whose lines to mark' }, h('option', { value: '' }, 'Nobody'), charactersIn(cmd.lines(view.state.doc)).map(n => h('option', { value: n }, n)));
@@ -368,12 +379,12 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   const toggleSide = () => { glide(mount.parentElement, () => { root.firstElementChild!.classList.toggle('no-side'); }); view.focus(); };
 
   root.replaceChildren(h('div', { class: practice ? 'write practice' : 'write' },
-    h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), cardsButton, btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet side-toggle' }), title, h('span', { class: 'fill' }),
+    h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), cardsButton, castButton, btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet side-toggle' }), title, h('span', { class: 'fill' }),
       undoB, redoB,
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on, do: () => showCards() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Versions…', do: () => { versionsDialog(versionTools).then(() => view.hasFocus() || view.isDestroyed || cards?.on || view.focus()); } }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: () => { showCards(false); showCast(false); openFind(); } }, { label: 'Find and replace…', do: () => { showCards(false); showCast(false); openFind(true); } }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => { showCards(false); showCast(false); voice.button.click(); } }, { label: 'Focus mode', hint: key('Mod+Shift+D'), do: () => { showCards(false); showCast(false); focusMode(); } }, { label: 'Scene cards', hint: key('Mod+Shift+K'), checked: !!cards?.on, do: () => showCards() }, { label: 'Characters', hint: key('Mod+Shift+P'), checked: !!cast?.on, do: () => showCast() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Versions…', do: () => { versionsDialog(versionTools).then(() => view.hasFocus() || view.isDestroyed || cards?.on || view.focus()); } }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark'), { label: 'Colors…', do: () => { colorsDialog().then(() => view.focus()); } }, null, { label: 'Daily goal…', do: () => goalButton.click() }, { label: 'Keyboard shortcuts', hint: key('Mod+/'), do: () => { shortcutsDialog().then(() => view.focus()); } }]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), cueBtn, h('div', { class: 'marks' }, markButtons)),
-    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel, refs?.panel, cards?.el),
+    h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel, refs?.panel, cards?.el, cast?.el),
     leaveFocus, h('footer', {}, count, goalButton, h('span', { class: 'fill' }), status, zoom.controls)));
 
   // ---------- keep the controls and the script telling the same story ----------
@@ -396,6 +407,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
     if (speech) {
       const i = cmd.cueIndex(state.doc, c.index), cue = i >= 0 ? parseCue(all[i].text) : { name: '', ext: [] };
       const names = charactersIn(i === c.index ? all.filter((_, n) => n !== i) : all);
+      for (const n of planned(doc)) if (!names.includes(n)) names.push(n); // people with a page who have not spoken yet
       if (cue.name && !names.includes(cue.name)) names.unshift(cue.name);
       setOptions(whoBox, [['', "Who's talking?"], ...names.map(n => [n, n] as [string, string]), ['+', '＋ New character…']]);
       whoBox.value = cue.name;
@@ -444,14 +456,15 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
   connect();
   if (session) { dirty = true; saveNow().catch(() => {}); }
 
-  const commit = () => { if (cards?.on && cards.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); if (!practice) { keepTags(doc); keepCards(doc); } if (document.activeElement === title) title.blur(); };
+  const commit = () => { if ((cards?.on && cards.el.contains(document.activeElement)) || (cast?.on && cast.el.contains(document.activeElement))) (document.activeElement as HTMLElement).blur(); if (!practice) { keepTags(doc); keepCards(doc); } if (document.activeElement === title) title.blur(); };
   return {
-    id, offer: practice ? undefined : offer, focus: () => { if (cards?.on) (cards.el.querySelector('.scene-card') as HTMLElement | null)?.focus({ preventScroll: true }); else view.focus(); }, quiet: () => voice.stop(),
+    id, offer: practice ? undefined : offer, focus: () => { if (cast?.on) cast.show(true); else if (cards?.on) (cards.el.querySelector('.scene-card') as HTMLElement | null)?.focus({ preventScroll: true }); else view.focus(); }, quiet: () => voice.stop(),
     board: pane, goal: setGoal, plan: () => { showCards(true); cards?.begin(); }, merge: state => { Y.applyUpdate(doc, state, MERGED); pane?.arrived(); refs?.refresh(); },
     menu(c) {
       if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(c)) return true;
       if (c === 'cards') { showCards(); return true; }
-      if (cards?.on && /^(find|replace|focus|read|zoom|cue)/.test(c)) showCards(false); // these are about the page
+      if (c === 'cast') { showCast(); return true; }
+      if ((cards?.on || cast?.on) && /^(find|replace|focus|read|zoom|cue)/.test(c)) { showCards(false); showCast(false); } // these are about the page
       const inBox = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
       const typing = inBox && document.activeElement !== locationBox;
       switch (c) {
@@ -486,6 +499,6 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
       return false;
     },
     flush: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); },
-    close: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); document.removeEventListener('keydown', onEsc); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); cards?.stop(); doc.getMap(CARDS).unobserve(onCards); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
+    close: async () => { commit(); await saveNow(); await keepPlace(); await keepToday(); document.removeEventListener('keydown', onEsc); removeEventListener('pagehide', leave); extras?.stop(); hints?.stop(); voice.stop(); zoom.stop(); pane?.stop(); pics?.stop(); refs?.stop(); cards?.stop(); cast?.stop(); doc.getMap(CARDS).unobserve(onCards); doc.getMap(CAST).unobserve(onCast); doc.getMap(BOARD).unobserveDeep(onBoard); unfollow(); doc.off('beforeTransaction', holdCaret); doc.off('afterTransaction', placeCaret); await link?.close(); view.destroy(); awareness.destroy(); doc.destroy(); },
   };
 }

@@ -26,7 +26,8 @@ export function readBoard(doc: Y.Doc): Item[] {
   });
   return out.sort((a, b) => a.z - b.z || (a.id < b.id ? -1 : 1));
 }
-export const picturesIn = (doc: Y.Doc) => [...new Set(readBoard(doc).flatMap(i => i.pic ?? []))];
+/** Every picture this script uses: on the Board, and on its characters' pages. */
+export const picturesIn = (doc: Y.Doc) => [...new Set([...readBoard(doc).flatMap(i => i.pic ?? []), ...[...doc.getMap('cast').entries()].filter(([k, v]) => k.endsWith('\npic') && isPictureName(v)).map(([, v]) => v as string).slice(0, MAX_ITEMS)])];
 
 /** Add things, in front of what is there. Returns their names. */
 export function addItems(doc: Y.Doc, items: Omit<Item, 'id' | 'z'>[]): string[] {
