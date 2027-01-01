@@ -1,6 +1,6 @@
 {
   "name": "pagelamp",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "description": "A simple desktop screenwriting app",
   "main": "dist/main.cjs",
@@ -9,7 +9,8 @@
     "start": "node scripts/build.mjs && electron .",
     "test": "vitest run",
     "e2e": "node scripts/build.mjs && node tests/e2e.mjs",
-    "package": "node scripts/build.mjs && electron-builder --mac --win --config electron-builder.config.cjs --publish never"
+    "package": "node scripts/build.mjs && electron-builder --mac --win --config electron-builder.config.cjs --publish never",
+    "package:signed": "node scripts/build.mjs && SIGN_WINDOWS=1 electron-builder --win --config electron-builder.config.cjs --publish never"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

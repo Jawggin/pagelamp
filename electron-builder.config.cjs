@@ -8,7 +8,8 @@ module.exports = {
   fileAssociations: [{ ext: fileExtension, name: `${name} script`, role: 'Editor' }],
   // "-" signs the app for this computer's checks without a paid developer account.
   mac: { category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false, target: [{ target: 'dmg', arch: ['arm64', 'x64'] }] },
-  win: { target: [{ target: 'nsis', arch: ['x64'] }] },
+  // Signing is only on for `npm run package:signed`, so anyone can still build without our account.
+  win: { target: [{ target: 'nsis', arch: ['x64'] }], ...(process.env.SIGN_WINDOWS && { signExts: ['.dll'], signtoolOptions: { sign: './scripts/sign.cjs', signingHashAlgorithms: ['sha256'] } }) },
   // A normal setup wizard. Scripts live outside the app's folder, and uninstalling leaves them alone.
   nsis: {
     oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: name,
