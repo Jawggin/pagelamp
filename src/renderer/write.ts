@@ -228,7 +228,7 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
 
   const title = h('input', { type: 'text', class: 'title', 'aria-label': 'Script title', spellcheck: 'false', maxlength: 200, value: readTitlePage(doc).title,
     onchange: () => { writeTitlePage(doc, { title: title.value.trim() || 'Untitled script' }); }, onfocus: () => title.select(), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); view.focus(); } } });
-  const plainSwitch = h('input', { type: 'checkbox', role: 'switch', checked: settings.plainMode, onchange: async () => { settings.plainMode = plainSwitch.checked; api.setSettings({ plainMode: plainSwitch.checked }); view.dispatch(view.state.tr); view.focus(); } });
+  const togglePlain = () => { settings.plainMode = !settings.plainMode; attempt(() => api.setSettings({ plainMode: settings.plainMode })); view.dispatch(view.state.tr); view.focus(); toast(settings.plainMode ? 'Plain typing is on. Type “jake: who’s there?” and press Enter.' : `Plain typing is off. ${api.app.name} leaves your lines as you type them.`); };
   const undoB = btn(icon('undo'), `Undo  ${key('Mod+Z')}`, () => { cmd.undo(view.state); view.focus(); }, { class: 'quiet' }), redoB = btn(icon('redo'), `Redo  ${mac ? '⇧⌘Z' : 'Ctrl+Y'}`, () => { cmd.redo(view.state); view.focus(); }, { class: 'quiet' });
 
   // ---------- find ----------
@@ -320,10 +320,9 @@ export function write(root: HTMLElement, opened: Opened, settings: Settings, goH
 
   root.replaceChildren(h('div', { class: practice ? 'write practice' : 'write' },
     h('header', { class: 'top' }, btn(icon('back'), 'My scripts', goHome, { class: 'quiet' }), btn(icon('side'), 'Show or hide scenes', toggleSide, { class: 'quiet' }), title, h('span', { class: 'fill' }),
-      h('label', { class: 'switch', 'data-tip': 'Type “jake: who’s there?” or “int. kitchen night” and press Enter' }, plainSwitch, 'Plain typing'),
-      voice.button, undoB, redoB, btn(icon('find'), `Find  ${key('Mod+F')}`, openFind, { class: 'quiet' }),
+      undoB, redoB,
       extras.button, shareButton, btn('Export', '', e => menu(e.currentTarget as HTMLElement, exportItems())),
-      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'When to use what', do: () => nav.lesson('guide') }, null, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, null, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]); }, { class: 'quiet tip-left' })),
+      btn(icon('more'), 'More', async e => { const at = e.currentTarget as HTMLElement, hiddenNow = (await api.getSettings()).hidden; menu(at, [{ label: 'Find…', hint: key('Mod+F'), do: openFind }, { label: 'Read aloud', hint: key('Mod+Shift+R'), do: () => voice.button.click() }, null, { label: 'Plain typing', checked: settings.plainMode, do: togglePlain }, { label: 'When to use what', do: () => nav.lesson('guide') }, { label: 'Title page…', do: titlePage }, { label: 'Rename character…', do: renameCharacter }, { label: 'Show hints', checked: settings.hints, do: () => { setHints(!settings.hints); view.focus(); } }, { label: 'Hide from screenshots', checked: hiddenNow, do: async () => { await toggleHidden(); view.focus(); } }, null, theme('system', 'Match my computer'), theme('light', 'Light'), theme('dark', 'Dark')]); }, { class: 'quiet tip-left' })),
     h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Line type' }, h('div', { class: 'els' }, elButtons), context, h('span', { class: 'fill' }), h('div', { class: 'marks' }, markButtons)),
     h('div', { class: 'body' }, side, h('div', { class: 'stage' }, extras.bar, voice.bar, findBar, scroller), extras.panel),
     h('footer', {}, count, h('span', { class: 'fill' }), status, zoom.controls)));

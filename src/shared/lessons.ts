@@ -201,7 +201,7 @@ export const LESSONS: Lesson[] = [
     why: 'We know exactly when we are, and the past changes what she does now.',
     task: 'Go back in time for one short scene, then come back.', checks: [actionHas('A line that starts with FLASHBACK', /^FLASHBACK\b/i), actionHas('A line that says END FLASHBACK', /^END (OF )?FLASHBACK\b/i), headings(2)] },
   { id: 'before-you-send', section: 'Professional touches', title: 'Before you send it',
-    text: ['Listen to it first. Read aloud, the speaker button at the top, catches missing words and stiff lines that your eyes skip.', 'Then check the title page has your name and a way to reach you, unless it is a contest that asks you to leave them off. Scene numbers are usually added later, when a film is being planned.'],
+    text: ['Listen to it first. Read aloud, in the ⋯ menu at the top right, catches missing words and stiff lines that your eyes skip.', 'Then check the title page has your name and a way to reach you, unless it is a contest that asks you to leave them off. Scene numbers are usually added later, when a film is being planned.'],
     bad: 'INT. CAFE - DAY\n\nMia sit down and look for for her bag.\n\nMIA\nWheres my bag.', good: 'INT. CAFE - DAY\n\nMia sits down and reaches for her bag.\n\nMIA\nWhere’s my bag?',
     why: 'Small slips are easy to fix, and they are often the first thing a stranger notices.',
     task: 'Write a few lines, then read them out loud before you call it done.', checks: [heading, action, speaks(1)] },

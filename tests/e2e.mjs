@@ -223,7 +223,7 @@ const scenarios = {
     // NO_VOICE=1 skips only this, for when the computer's sound is busy or stuck
     if (process.env.NO_VOICE) console.log('  live voice check SKIPPED'); else { const real = await p.evaluate(async () => { for (let i = 0; i < 40 && !speechSynthesis.getVoices().length; i++) await new Promise(r => setTimeout(r, 50)); const v = speechSynthesis.getVoices().filter(v => v.localService), u = new SpeechSynthesisUtterance('Hi'); window.keep = u; u.volume = 0; u.voice = v[0]; const how = await Promise.race([new Promise(r => { u.onend = () => r('spoke'); u.onerror = e => r(e.error); speechSynthesis.speak(u); }), new Promise(r => setTimeout(() => r('silent'), 6000))]); return [v.length, how]; }); console.log(`  ${real[0]} voices on this computer, test voice: ${real[1]}`); assert(real[0] > 0); eq(real[1], 'spoke'); }
     await p.evaluate(() => { window.said = []; speechSynthesis.speak = u => { said.push([u.text, u.voice?.voiceURI]); window.last = u; if (!window.stuck) setTimeout(() => u.onend?.(), 60); }; });
-    await click(t, 0); await p.click('[aria-label="Read aloud from this line"]'); await until(async () => (await p.evaluate(() => said.length)) >= 6 && !(await p.isVisible('.reading-bar')), 'read to the end'); const said = await p.evaluate(() => said);
+    await click(t, 0); await t.menu('read'); await until(async () => (await p.evaluate(() => said.length)) >= 6 && !(await p.isVisible('.reading-bar')), 'read to the end'); const said = await p.evaluate(() => said);
     eq(said.map(x => x[0]), ['Interior.', 'House.', 'Night.', 'Rain.', 'Hello there.', 'Anyone?', 'No.', 'Silence.']); eq(new Set([said[0][1], said[4][1], said[6][1]]).size, 3); eq(said[4][1], said[5][1]); eq(said[0][1], said[7][1]); eq(await p.locator('.reading').count(), 0);
     // The computer's sound never answers: say so, and stop waiting
     await p.evaluate(() => { window.stuck = true; window.realTimeout = window.setTimeout; window.setTimeout = (f, n, ...x) => window.realTimeout(f, n > 7000 ? 300 : n, ...x); }); await click(t, 1); await t.menu('read'); await p.waitForSelector('.toast.bad'); assert.match(await p.textContent('.toast'), /not responding/); eq(await p.isVisible('.reading-bar'), false); await p.evaluate(() => { window.setTimeout = window.realTimeout; window.stuck = false; document.querySelector('.toast')?.remove(); });
@@ -269,6 +269,7 @@ const scenarios = {
     // Every lesson opens, fits, and its practice page works
     await p.click('[role=tab] >> text=Learn');
     const n = await p.locator('.lessons ul button').count(); eq(n, 39); // the guide, 34 lessons, 4 scenes
+    for (const w of [760, 900, 1100, 1200, 1225, 1230, 1235, 1240, 1400]) { await t.app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 860), w); await until(() => p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lessons to fit at ${w}`, 3000); } await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1240, 860));
     for (let i = 0; i < n; i++) { if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.locator('.lessons ul button').nth(i).click(); assert(await p.evaluate(() => { const m = document.querySelector('.lesson'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('figure')].every(f => f.scrollWidth <= f.clientWidth + 1); }), `lesson ${i} overflows`); if (i > 0 && i < 35) { await p.click('.lesson .row .primary'); await p.waitForSelector('.practice .script'); assert(await p.locator('.checks li').count() > 0); } }
     // The quick guide: from the script's menu, and on to a lesson
     if (await p.locator('.practicing').count()) await p.click('text=Back to the lesson'); await p.click('[role=tab] >> text=Script'); await p.click('[aria-label=More]'); await p.click('.menu >> text=When to use what'); await p.waitForSelector('.guide'); await t.shot('guide'); await p.click('.guide button >> text=Time jumps'); eq(await p.textContent('.lesson h1'), 'When to start a new scene');
@@ -469,7 +470,7 @@ const scenarios = {
     await t.press('Backspace'); eq((await t.lines()).at(-1), ['action', 'One two']);
     await t.press(END, 'Shift+Enter'); await t.type('three'); eq((await t.lines()).at(-1), ['action', 'One two\nthree']);
     // Plain typing off: nothing is converted
-    await p.click('.switch'); await t.press('Enter'); await t.type('bob: hey'); await t.press('Enter'); eq((await t.lines()).at(-2), ['action', 'bob: hey']);
+    await p.click('[aria-label=More]'); await p.click('.menu >> text=Plain typing'); await t.press('Enter'); await t.type('bob: hey'); await t.press('Enter'); eq((await t.lines()).at(-2), ['action', 'bob: hey']);
     await t.type('INT.'); eq(await t.on(), 'Scene');
     eq(t.errors, []); await t.app.close();
   },
@@ -510,7 +511,7 @@ const scenarios = {
     // Tooltip, dark mode
     await p.hover('[data-el-button=paren]'); await p.waitForTimeout(500); await t.shot('tooltip');
     await p.click('[aria-label=More]'); await p.click('.menu >> text=Dark'); await p.waitForTimeout(300); await t.shot('dark');
-    eq(await p.evaluate(() => getComputedStyle(document.querySelector('.sheet')).backgroundColor), 'rgb(44, 44, 47)');
+    eq(await p.evaluate(() => getComputedStyle(document.querySelector('.sheet')).backgroundColor), 'rgb(38, 38, 40)');
     await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 600)); await p.waitForTimeout(300); await t.shot('narrow');
     for (const s of ['.top', '.bar']) assert(await p.evaluate(s => { const e = document.querySelector(s); return e.scrollWidth <= e.clientWidth; }, s), s + ' overflows');
     eq(t.errors, []); await t.app.close();
