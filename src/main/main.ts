@@ -18,6 +18,7 @@ import { isMergeFile, readMergeFile, writeMergeFile } from '../shared/mergefile'
 import { type Update, download, pickUpdate, startWindows, swapMac, unpackMac } from './updater';
 import { readGoal, readToday } from '../shared/goal';
 import { readingPage } from '../shared/reading';
+import { shelved } from '../shared/shelf';
 import { readHex } from '../shared/colors';
 import { type Cut, type Idea, cleanIdeas } from '../shared/drawer';
 import { cleanBook } from '../shared/friends';
@@ -209,6 +210,7 @@ handle('deleteVersion', async (id: string, v: string) => {
 handle('olderCopy', (id: string, which: string) => library.olderCopy(id, which));
 handle('openOlder', (id: string, which: string) => library.openOlder(id, which));
 handle('setPlace', (id: string, p: Place) => library.setPlace(id, p));
+handle('shelfScript', (id: string) => { const s = shelved(id); if (!s) throw new Error('That script is not on the shelf.'); return fs.readFile(path.join(ROOT, 'dist', 'shelf', `${s.id}.fountain`), 'utf8'); });
 handle('openScriptPage', async (url: string) => { const u = readingPage(url); if (!u) throw new Error('That page cannot be opened from here.'); await shell.openExternal(u); });
 handle('getSettings', () => settings);
 handle('setSettings', async (s: Partial<Settings>) => {

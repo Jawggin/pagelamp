@@ -18,6 +18,7 @@ await Promise.all([
 cpSync('node_modules/harper.js/dist/harper_wasm_bg.wasm', 'dist/harper.wasm'); cpSync('node_modules/harper.js/LICENSE', 'dist/harper-LICENSE.txt');
 for (const [c, files] of Object.entries(COMPUTERS)) { mkdirSync(`dist/ort/${c}`, { recursive: true }); for (const f of files) cpSync(`${ORT}/${c.replace('-', '/')}/${f}`, `dist/ort/${c}/${f}`); }
 cpSync('assets/voices', 'dist/voices', { recursive: true }); // how words sound: the misaki dictionaries, by hexgrad (Apache License 2.0)
+cpSync('assets/shelf', 'dist/shelf', { recursive: true }); // where each script comes from and its license: src/shared/shelf.ts
 cpSync('assets/fonts', 'dist/renderer/fonts', { recursive: true });
 cpSync('src/renderer/style.css', 'dist/renderer/style.css');
 writeFileSync('dist/renderer/index.html', readFileSync('src/renderer/index.html', 'utf8').replaceAll('%NAME%', name));

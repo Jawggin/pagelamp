@@ -1,5 +1,6 @@
 // Film scripts worth reading. Nothing is copied here: these are links to pages where a script was published for people to read,
 // and they open in the reader's own browser.
+import { shelfPages } from './shelf';
 export interface Film { title: string; year: number; kind: string; path: string }
 const D = 'https://deadline.com/';
 /** The way a library would: The Odyssey is under O. */
@@ -38,7 +39,7 @@ export const PLACES = [
 const HOSTS = ['deadline.com', 'www.bbc.co.uk', 'gointothestory.blcklst.com'];
 /** The only web pages the Read tab may open. */
 export function readingPage(url: unknown): string | null {
-  try { const u = new URL(String(url)); return u.protocol === 'https:' && !u.username && !u.port && HOSTS.includes(u.hostname) ? u.href : null; } catch { return null; }
+  try { const u = new URL(String(url)); return u.protocol === 'https:' && !u.username && !u.port && (HOSTS.includes(u.hostname) || shelfPages.includes(u.href)) ? u.href : null; } catch { return null; }
 }
 /** Ways of looking, each with a lesson of ours. */
 export const LOOK_FOR = [

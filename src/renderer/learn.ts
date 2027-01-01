@@ -7,8 +7,8 @@ import { api, attempt, h } from './ui';
 import { Writer, write } from './write';
 
 /** Script text in its real layout, just smaller. */
-function page(blocks: Block[]) {
-  return h('div', { class: 'sample-text' }, blocks.map((b, i) => h('p', { 'data-el': b.el, 'data-line': i, class: [!i && 'page-top', opensLeft(b.el, textOf(b)) && 'opens-left'].filter(Boolean).join(' ') }, b.runs.map(r => {
+export function page(blocks: Block[], from = 0) {
+  return h('div', { class: 'sample-text' }, blocks.map((b, i) => h('p', { 'data-el': b.el, 'data-line': from + i, class: [!i && !from && 'page-top', opensLeft(b.el, textOf(b)) && 'opens-left'].filter(Boolean).join(' ') }, b.runs.map(r => {
     let n: Node = document.createTextNode(r.t);
     if (r.b) n = h('strong', {}, n); if (r.i) n = h('em', {}, n); if (r.u) n = h('u', {}, n);
     return n;

@@ -81,6 +81,8 @@ export interface Api {
   /** An older copy: a version, or the backup of a day such as 2026-12-31. */
   olderCopy(id: string, which: string): Promise<Uint8Array>;
   openOlder(id: string, which: string): Promise<ScriptInfo>;
+  /** The text of a script on the Read here shelf. */
+  shelfScript(id: string): Promise<string>;
   /** Opens one of the Read tab's pages in the browser. */
   openScriptPage(url: string): Promise<void>;
   getSettings(): Promise<Settings>;

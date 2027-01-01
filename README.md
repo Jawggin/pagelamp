@@ -5,7 +5,7 @@ A simple desktop screenwriting app.
     npm install
     npm start          run the app
     npm test           pagination, import/export and storage tests
-    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting, learn, hints, friends, colors, moving, reading, presets, zoom, board, boards, tags, refs, palette, cues, motion, comfort, films, cards, cardsboth, starters, versions, cast, drawer, review, storymap, atonce, paper, suggest, betterVoices, table, hidden)
+    npm run e2e        drives the real app (add a name to run one: typing, toolbar, lifecycle, files, wrapping, live, dropout, apart, waiting, learn, hints, friends, colors, moving, reading, presets, zoom, board, boards, tags, refs, palette, cues, motion, comfort, films, cards, cardsboth, starters, versions, cast, drawer, review, storymap, atonce, paper, suggest, betterVoices, table, shelf, hidden)
     npm run e2e -- public   two copies over the real public relays (needs the internet)
 
     npm run package    build the Mac and Windows installers into release/ (unsigned)
@@ -28,6 +28,7 @@ How to open the installers on another computer: [INSTALL.md](INSTALL.md).
 - **Time:** `src/shared/time.ts` guesses how long a script runs from its words and action, and `src/shared/storymap.ts` lays it out scene by scene.
 - **Suggested changes:** notes that carry the lines they propose (`src/shared/suggest.ts`). The script is untouched until someone accepts.
 - **Better voices:** [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache License 2.0), an optional download that is checked against fixed fingerprints (`src/shared/voices.ts`). It runs in a process of its own (`src/main/voicework.ts`) on [ONNX Runtime](https://onnxruntime.ai) (MIT). Pronunciation is in `src/shared/pronounce.ts`, using the dictionaries of [misaki](https://github.com/hexgrad/misaki) (Apache License 2.0). To test with real voices, put the files in a folder laid out as they are online and set `VOICE_KIT`.
+- **Read here:** the scripts in `assets/shelf` are not covered by this project’s license. Each has its own, listed with its source and credit in `src/shared/shelf.ts`.
 - **Moving scenes:** Yjs has no real move, so `src/shared/moves.ts` records each one and carries over words a partner wrote in the old place.
 - **Test the packaged app:** `APP=/path/to/Pagelamp.app/Contents/MacOS/Pagelamp node tests/e2e.mjs lifecycle`
 - **Updates:** the installed app asks GitHub for the newest release when it opens and shows an Update button if there is one. `src/main/updater.ts` only accepts files from this repository whose SHA-256 matches. Publish `Pagelamp-Setup.exe` and `Pagelamp-mac-arm64.dmg` in a normal (not pre-) release tagged `v` plus the version. `tests/selfupdate.mjs` runs a real update on a Mac.

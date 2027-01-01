@@ -32,7 +32,7 @@ async function show(to: Side, lesson?: string) {
   if (to === 'Board' && !writer?.board) return;
   const on = to === 'Learn'; if (on && !learn) learn = learnView(over, await api.getSettings(), s => { showLearn(false); create(s); });
   if (on && lesson) learn!.open(lesson);
-  if (to === 'Read') read ??= readView(readOver);
+  if (to === 'Read') read ??= readView(readOver, s => { show('Script'); create(s); });
   if (to !== 'Script') { writer?.quiet(); document.body.classList.remove('focus'); }
   const was = side; side = to; over.hidden = !on; boardOver.hidden = to !== 'Board'; readOver.hidden = to !== 'Read'; root.inert = to !== 'Script';
   for (const [k, t] of Object.entries(tabs)) t.setAttribute('aria-selected', String(k === to));
