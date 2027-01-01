@@ -32,6 +32,7 @@ How to open the installers on another computer: [INSTALL.md](INSTALL.md).
 - **Website:** the folder `site`, plain files with nothing to install. `npm run site` rebuilds its little demo from the app’s own rules, and `node scripts/site-pictures.mjs` retakes the pictures.
 - **Moving scenes:** Yjs has no real move, so `src/shared/moves.ts` records each one and carries over words a partner wrote in the old place.
 - **Test the packaged app:** `APP=/path/to/Pagelamp.app/Contents/MacOS/Pagelamp node tests/e2e.mjs lifecycle`
+- **Before publishing:** `node scripts/check-build.mjs <Pagelamp.app or win-unpacked>` checks that the build holds the right voice engine and is locked down. `TEST_BUILD=1` builds are only for the tests.
 - **Updates:** the installed app asks GitHub for the newest release when it opens and shows an Update button if there is one. `src/main/updater.ts` only accepts files from this repository whose SHA-256 matches. Publish `Pagelamp-Setup.exe` and `Pagelamp-mac-arm64.dmg` in a normal (not pre-) release tagged `v` plus the version. `tests/selfupdate.mjs` runs a real update on a Mac.
 - **After a major Electron upgrade:** run `node scripts/line-breaks.mjs`, then `npm run e2e -- wrapping`.
 

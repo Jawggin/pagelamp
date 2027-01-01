@@ -28,7 +28,8 @@ export function consistency(blocks: Block[]): Finding[] {
   const out: Finding[] = [], add = (rule: string, about: string, line: number, text: string, fixes: Fix[] = [], lesson?: string) => out.push({ key: `${rule}:${about}`, like: rule, group: 'consistency', line, text, fixes, lesson });
   const lines = blocks.map(b => ({ el: b.el, text: textOf(b) })), people = castIn(lines), cueOf = (n: string) => lines.findIndex(l => l.el === 'character' && parseCue(l.text).name === n), heads = lines.flatMap((l, i) => (l.el === 'scene' && l.text.trim() ? [{ line: i, text: upper(l.text.trim()), h: parseHeading(l.text) }] : [])), sceneAt = (line: number) => lines.slice(0, line + 1).filter(l => l.el === 'scene').length;
   // One person, two spellings
-  people.forEach((a, i) => people.slice(i + 1).forEach(b => {
+  const cast = people.length > 400 ? [...people].sort((a, b) => b.words - a.words).slice(0, 400) : people; // every pair is compared, so a huge cast is cut to those who talk the most
+  cast.forEach((a, i) => cast.slice(i + 1).forEach(b => {
     if (!twins(a.name, b.name, TITLES)) return; const together = a.scenes.some(s => s.speeches > 1 && b.scenes.some(t => t.scene === s.scene && t.speeches > 1)); if (together && flat(a.name, TITLES) !== flat(b.name, TITLES)) return; // talking to each other, so two people
     add('name', [a.name, b.name].sort().join('/'), cueOf(b.name), `${a.name} and ${b.name} look like the same person, spelled two ways.`, [{ kind: 'name', from: b.name, to: a.name, label: `Make both ${a.name}` }, { kind: 'name', from: a.name, to: b.name, label: `Make both ${b.name}` }], 'same-names');
   }));

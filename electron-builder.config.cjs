@@ -3,7 +3,7 @@ module.exports = {
   appId: id, productName: name, copyright: name, npmRebuild: false,
   directories: { output: 'release', buildResources: 'assets/build' },
   // Everything the app needs is already bundled into dist.
-  files: ['dist/**/*', '!dist/**/*.map', 'package.json', '!node_modules/**/*', '!dist/ort/!(${platform}-${arch}){,/**}'], // only this computer's voice engine
+  files: ['dist/**/*', '!dist/**/*.map', 'package.json', '!node_modules/**/*', '!dist/ort/!(${os}-${arch}){,/**}'], // only this computer's voice engine
   // The grammar checker runs in a process of its own, which needs real files
   asarUnpack: ['dist/checker.cjs', 'dist/harper.wasm', 'dist/voicework.cjs', 'dist/ort/**', 'dist/voices/**'],
   // Nobody gets to use our signed app as a way to run their own code, or swap its insides without it noticing.
