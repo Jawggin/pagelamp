@@ -211,6 +211,7 @@ export class Library {
     s.titlePage.title = `${s.titlePage.title || 'Untitled script'} copy`;
     return this.add(s, { id, doc });
   }
+  async setIgnored(id: string, keys: string[]) { return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), ignored: keys.map(k => String(k).slice(0, 200)).slice(-2000) }); }); }
   async setDismissed(id: string, keys: string[]) {
     return this.inOrder(id, async () => { await this.writeInfo({ ...(await this.info(id)), dismissed: keys.map(String).slice(-500) }); });
   }

@@ -2,9 +2,10 @@ import type { PdfExtras } from './pdf';
 import type { Book } from './friends';
 import type { Script } from './script';
 import type { Today } from './goal';
+import type { Hit } from './slips';
 import type { Version } from './versions';
 import type { Cut, Idea } from './drawer';
-export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[]; voices?: Record<string, string>; /** Where I was writing. Only on this computer. */ place?: Place }
+export interface ScriptInfo { id: string; title: string; created: number; updated: number; pages: number; trashedAt?: number; doc?: string; code?: string; seen?: string; dismissed?: string[]; ignored?: string[]; voices?: Record<string, string>; /** Where I was writing. Only on this computer. */ place?: Place }
 export interface Place { name: string; line: number; offset: number }
 export interface Settings { theme: 'system' | 'light' | 'dark'; plainMode: boolean; me: { id: string; name: string }; hints: boolean; /** Ask the system to leave the window out of screenshots and screen sharing. */ hidden: boolean; /** How big the page is drawn. 1 is 100%. */ zoom: number; /** The app's color as #rrggbb, or empty for the original. */ accent: string; /** Pages a day, or 0 for none. */ goal: number; today: Today; sort: Sort; muted: string[]; learned: string[] }
 export type Sort = 'edited' | 'title' | 'new' | 'long';
@@ -48,6 +49,9 @@ export interface Api {
   exportFile(script: Script, format: Format, extras?: PdfExtras): Promise<{ path: string; missing: string[]; notePages: number } | null>;
   setVoices(id: string, voices: Record<string, string>): Promise<void>;
   setPlace(id: string, p: Place): Promise<void>;
+  /** What the grammar checker thinks of each line. It runs on this computer. */
+  checkWords(texts: string[]): Promise<Hit[][]>;
+  setIgnored(id: string, keys: string[]): Promise<void>;
   getIdeas(): Promise<Idea[]>;
   setIdeas(i: Idea[]): Promise<void>;
   getCuts(id: string): Promise<Cut[]>;

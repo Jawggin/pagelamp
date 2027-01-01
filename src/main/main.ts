@@ -19,6 +19,7 @@ import { readHex } from '../shared/colors';
 import { type Cut, type Idea, cleanIdeas } from '../shared/drawer';
 import { cleanBook } from '../shared/friends';
 import { Library, writeSafely } from './library';
+import { Words } from './words';
 
 app.setName(config.name);
 // A second copy can run beside the first with its own data: --data-dir=/some/folder
@@ -169,6 +170,9 @@ handle('convertPicture', async (f: string) => {
   const i = await nativeImage.createThumbnailFromPath(f, { width: 1600, height: 1600 }).catch(() => null);
   return i && !i.isEmpty() ? new Uint8Array(i.toPNG()) : null;
 });
+const words = new Words(__dirname.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked'));
+handle('checkWords', (t: string[]) => (Array.isArray(t) ? words.check(t) : []));
+handle('setIgnored', (id: string, k: string[]) => library.setIgnored(id, k));
 handle('getCuts', (id: string) => library.cuts(id));
 handle('setCuts', (id: string, c: Cut[]) => library.setCuts(id, c));
 const ideasFile = () => path.join(app.getPath('userData'), 'ideas.json');
@@ -310,7 +314,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [
       item('Undo', 'undo', 'CmdOrCtrl+Z'), item('Redo', 'redo', mac ? 'Cmd+Shift+Z' : 'Ctrl+Y'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
       { type: 'separator' }, item('Find…', 'find', 'CmdOrCtrl+F'), item('Find and Replace…', 'replace', 'CmdOrCtrl+Alt+F'), item('Read Aloud', 'read', 'CmdOrCtrl+Shift+R'), item('Rename Character…', 'rename-character'), item('Save an Idea…', 'idea', 'CmdOrCtrl+Shift+I'), { type: 'separator' }, item('Add Music Cue', 'cue-music'), item('Add Sound Cue', 'cue-sound'), item('Add Lighting Cue', 'cue-lights'), item('Add End of Music', 'cue-out')] },
-    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Read Film Scripts', 'scripts'), item('Scene Cards', 'cards', 'CmdOrCtrl+Shift+K'), item('Characters', 'cast', 'CmdOrCtrl+Shift+P'), item('Ideas and Cuts', 'drawer', 'CmdOrCtrl+Shift+J'), item('Focus Mode', 'focus', 'CmdOrCtrl+Shift+D'), item('Daily Goal…', 'goal'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
+    { label: 'View', submenu: [item('Switch Between Script and Learn', 'switch', 'CmdOrCtrl+L'), item('Show or Hide Board', 'board', 'CmdOrCtrl+Shift+B'), item('Read Film Scripts', 'scripts'), item('Scene Cards', 'cards', 'CmdOrCtrl+Shift+K'), item('Characters', 'cast', 'CmdOrCtrl+Shift+P'), item('Ideas and Cuts', 'drawer', 'CmdOrCtrl+Shift+J'), item('Review', 'review', 'CmdOrCtrl+Shift+G'), item('Focus Mode', 'focus', 'CmdOrCtrl+Shift+D'), item('Daily Goal…', 'goal'), item('Show or Hide Hints', 'hints'), item('Colors…', 'colors'), { label: 'Hide from Screenshots and Screen Sharing', type: 'checkbox', checked: settings.hidden, click: send('hidden') }, { type: 'separator' }, item('Bigger Page', 'zoom-in', 'CmdOrCtrl+Plus'), { ...item('Bigger Page', 'zoom-in', 'CmdOrCtrl+='), visible: false, acceleratorWorksWhenHidden: true }, item('Smaller Page', 'zoom-out', 'CmdOrCtrl+-'), item('Page at 100%', 'zoom-reset', 'CmdOrCtrl+0'), item('Fit Page to Window', 'zoom-fit', 'CmdOrCtrl+9'),
       { label: 'Size of Everything', submenu: [{ role: 'zoomIn', label: 'Bigger', accelerator: 'CmdOrCtrl+Alt+=' }, { role: 'zoomOut', label: 'Smaller', accelerator: 'CmdOrCtrl+Alt+-' }, { role: 'resetZoom', label: 'Normal', accelerator: 'CmdOrCtrl+Alt+0' }] }, { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] },
     { role: 'windowMenu' },
     { role: 'help', submenu: [item('Keyboard Shortcuts', 'shortcuts', 'CmdOrCtrl+/'), item('Check for Updates…', 'update')] },

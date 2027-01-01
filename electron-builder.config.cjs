@@ -4,6 +4,8 @@ module.exports = {
   directories: { output: 'release', buildResources: 'assets/build' },
   // Everything the app needs is already bundled into dist.
   files: ['dist/**/*', '!dist/**/*.map', 'package.json', '!node_modules/**/*'],
+  // The grammar checker runs in a process of its own, which needs real files
+  asarUnpack: ['dist/checker.cjs', 'dist/harper.wasm'],
   artifactName: '${productName}-${os}-${arch}.${ext}',
   fileAssociations: [{ ext: fileExtension, name: `${name} script`, role: 'Editor' }],
   // "-" signs the app for this computer's checks without a paid developer account.
